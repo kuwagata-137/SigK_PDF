@@ -445,6 +445,8 @@ async function createShell({
   openResults = [],
   recent = [],
   ui = DEFAULT_UI,
+  // fontsAPI.list() が返す、このパソコンで使える Windows のフォント（版 1.5.0 の③。[{ id, bold }]。同梱の Noto Sans JP は先頭に入れる）。
+  systemFonts = [],
   // パス → 読み込み結果。pdfAPI.read(path) がここを引く。
   files = {},
   // printAPI.print() が返すもの。取り消しや失敗の経路を作れる（関数なら、届いた指定で答えを変えられる）。
@@ -532,6 +534,9 @@ async function createShell({
   // メインへ知らせた未保存のタブ数と、確認の答え（spec-1-5 確定事項56）。
   const dirtyCalls = [];
   const closeAnswers = [];
+  // windowAPI.setFullScreen() に届いた値の並びと、メインからのフルスクリーンの変化を受ける口（版 1.5.0 の①）。
+  const fullScreenCalls = [];
+  const fullScreenHandlers = [];
   // taskAPI.run() に届いた spec の並びと、進捗を流す口（spec-1-6）。
   const taskCalls = [];
   // annotationAPI.readDetails() に届いた spec の並び（spec-4b-1a 確定事項20）。
@@ -783,6 +788,20 @@ async function createShell({
         return { ok: true };
       },
     };
+    // ウインドウのフルスクリーン（版 1.5.0 の①）。実際に画面全体へ広げるのはメイン側なので、呼ばれたことだけを控える。
+    window.windowAPI = {
+      available: true,
+      setFullScreen: async (on) => {
+        fullScreenCalls.push(on);
+        return { ok: true, fullScreen: on === true };
+      },
+      onFullScreenChanged: (callback) => fullScreenHandlers.push(callback),
+    };
+    // テキストの書き込みに使えるフォント（版 1.5.0 の③）。実際に Windows のフォントを調べるのはメイン側（font-catalog.js）。
+    window.fontsAPI = {
+      available: true,
+      list: async () => [{ id: 'noto-sans-jp', bold: true }, ...systemFonts],
+    };
     // 印刷（spec-1-4 確定事項30）。実際に紙へ送るのはメイン側なので、
     // ここは呼ばれたことと渡された値だけを控える。
     window.printAPI = {
@@ -940,6 +959,9 @@ async function createShell({
     fireProgress: (progress) => progressHandlers.forEach((handler) => handler(progress)),
     // メニューの「保存」「名前を付けて保存…」から届く合図。
     fireSaveRequest: (mode) => saveRequestHandlers.forEach((handler) => handler(mode)),
+    // windowAPI.setFullScreen() に届いた値の並び。fireFullScreenChanged はメインからのフルスクリーンの変化（Windows の操作で戻った時など）。
+    fullScreenCalls,
+    fireFullScreenChanged: (on) => fullScreenHandlers.forEach((handler) => handler(on)),
     // appCloseAPI.setDirty() に届いた数の並び（最後が「いま」）。
     dirtyCalls,
     // appCloseAPI.confirm() に返した答えの並び。

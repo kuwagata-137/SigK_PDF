@@ -12,7 +12,7 @@
 const { num, colorOps, parseColor } = require('./annotation-appearance.js');
 const { LINE_HEIGHT, BASELINE, frameOf, isFreeTextEntry } = require('./free-text-appearance.js');
 const { defaultStyleOf } = require('./default-style.js');
-const { DA_FONT_NAME } = require('./font-embed.js');
+const { fontOfEntry, faceOfEntry, SYNTHETIC_BOLD_RATIO } = require('./text-fonts.js');
 const { decorOps, readableTextOps } = require('./free-text-decor.js');
 const { matrixOf, boundsOf } = require('./shape-rotation.js');
 const { calloutGeometryOf, outlineOps } = require('./callout-outline.js');
@@ -77,12 +77,18 @@ function isWrappedEntry(entry) {
     return false;
   if (![entry.bold, entry.italic].every((flag) => flag === undefined || flag === true) || !validDecor(entry))
     return false;
+  // フォント（版 1.5.0 の③。無ければ既定の Noto Sans JP）。一覧に無い id は読めない形。
+  if (entry.font !== undefined && (typeof entry.font !== 'string' || fontOfEntry(entry) === null))
+    return false;
   return Array.isArray(entry.lines) && entry.lines.every((line) => typeof line === 'string') && matchesText(entry.lines, entry.text);
 }
 
-// 行のブロック。origin は（回転後の座標での）中身の左上。空の行は描かない（行送りは数える）。
-function wrappedBlockOps({ lines, fontSize, rgb, origin, italic }, measure) {
+// 行のブロック。origin は（回転後の座標での）中身の左上。空の行は描かない（行送りは数える）。synthetic は擬似太字（太字の書体が
+// 無いフォントの太字。質問 FT3「案B」）で、塗りと線（2 Tr）で描き、文字の輪郭に字の大きさの 30 分の 1 の太さの線を、文字の色で追加する。
+function wrappedBlockOps({ lines, fontSize, rgb, origin, italic, synthetic = false }, measure) {
   const ops = ['BT', `${colorOps(rgb)} rg`, `/${measure.name} ${num(fontSize)} Tf`];
+  if (synthetic)
+    ops.push(`${colorOps(rgb)} RG`, `${num(fontSize * SYNTHETIC_BOLD_RATIO)} w`, '0 j', '2 Tr');
   const skew = italic ? ITALIC_SKEW : 0;
   lines.forEach((line, index) => {
     if (line === '')
@@ -121,7 +127,7 @@ function wrappedAppearanceOf(entry, measure) {
     ...(callout === null ? [] : outlineOps(callout.segments, { fill: fillRgb, border: borderRgb, borderWidth })),
     `${matrix.map(num).join(' ')} 0 0 cm`,
     ...(callout === null ? [`${clip.map(num).join(' ')} re W n`, ...decorOps({ clip, fill: fillRgb, border: borderRgb, borderWidth })] : []),
-    ...wrappedBlockOps({ lines: entry.lines, fontSize, rgb, origin, italic: entry.italic === true }, measure),
+    ...wrappedBlockOps({ lines: entry.lines, fontSize, rgb, origin, italic: entry.italic === true, synthetic: faceOfEntry(entry)?.synthetic === true }, measure),
     'Q',
   ].join('\n');
   const outer = callout === null ? rect : callout.bbox;
@@ -129,9 +135,9 @@ function wrappedAppearanceOf(entry, measure) {
     content,
     bbox: outer,
     rect: outer,
-    // /DA の書体名は太字でも自分の印の名前（確定事項I4）。色は枠線があれば枠線の色、無ければ文字の色（確定事項I5）。
-    da: `/${DA_FONT_NAME} ${num(fontSize)} Tf ${colorOps(borderRgb ?? rgb)} rg`,
-    ds: defaultStyleOf({ fontSize, color: entry.color, bold: entry.bold === true, italic: entry.italic === true }),
+    // /DA の書体名は太字でも自分の印の名前（確定事項I4。フォントごと。版 1.5.0 の③）。色は枠線があれば枠線の色、無ければ文字の色（確定事項I5）。
+    da: `/${fontOfEntry(entry).daName} ${num(fontSize)} Tf ${colorOps(borderRgb ?? rgb)} rg`,
+    ds: defaultStyleOf({ fontSize, color: entry.color, bold: entry.bold === true, italic: entry.italic === true, family: fontOfEntry(entry).dsFamily }),
     subtype: 'FreeText',
     rgb,
     fillRgb,
