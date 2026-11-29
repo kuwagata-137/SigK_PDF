@@ -47,13 +47,15 @@
     return [marking.outer / 2, marking.outer / 2];
   }
 
-  // 中の円のハンドルまでの距離（pt）。点付き丸・二重丸は中の円の半径、照準は十字線の半分、番号付き丸は番号の幅の半分。
-  function innerReachOf(marking) {
+  // 中の円のハンドルまでの距離（pt）。点付き丸・二重丸は中の円の半径、照準は十字線の半分、番号付き丸は描いた番号の幅の半分
+  // （外の円に収まるよう縮めた大きさ。marking-geometry.js の numberSizeOf）。
+  function innerReachOf(entry) {
+    const { marking } = entry;
     switch (marking.shape) {
       case 'target': return marking.dot / 2;
       case 'double': return marking.ring / 2;
       case 'crosshair': return marking.cross / 2;
-      case 'number': return root.SigK.markingGlyphs.boxOf(marking.number, marking.fontSize).width / 2;
+      case 'number': return root.SigK.markingGlyphs.boxOf(marking.number, geometry().numberSizeOf(entry)).width / 2;
       default: return null;
     }
   }
@@ -74,14 +76,24 @@
       const dir = unit([axes.ux[0] * sx + axes.uy[0] * sy, axes.ux[1] * sx + axes.uy[1] * sy]);
       return { id: `outer-${id}`, kind: 'outer', shape: 'square', at: place(axes, sx * rx * axes.scale, sy * ry * axes.scale), dir, cursor: handles().resizeCursorOf(dir) };
     });
-    const reach = innerReachOf(entry.marking);
+    const reach = innerReachOf(entry);
     if (reach !== null)
       list.push({ id: 'inner', kind: 'inner', at: place(axes, reach * axes.scale + handles().HANDLE_RADIUS, 0), dir: axes.ux, cursor: handles().resizeCursorOf(axes.ux) });
     return { frame: frameOf(entry, axes), stem: null, handles: list };
   }
 
+  // 番号の右端を moved（pt）だけ外へ動かした時の文字サイズ。描いた番号の幅が 0（外の円の線の内側が無い）なら今の値のまま。
+  // 縮めて描いている時に外へ動かしても、文字サイズの値は今より小さくしない。
+  function fontSizeAt(entry, reach, moved) {
+    if (!(reach > 0))
+      return entry.marking.fontSize;
+    const scaled = geometry().numberSizeOf(entry) * Math.max(0.01, (reach + moved) / reach);
+    return moved > 0 ? Math.max(entry.marking.fontSize, scaled) : scaled;
+  }
+
   // ハンドルをドラッグした時の patch（{ marking, rect, quads }）。press・point は表示の座標。ハンドルの外向きに動いた量の 2 倍だけ
-  // 直径（十字線の長さ）を変える。番号付き丸の文字サイズは、番号の右端がマウスに付いて動くように比で変える。範囲の端で止める。
+  // 直径（十字線の長さ）を変える。番号付き丸の文字サイズは、描いた番号の右端がマウスに付いて動くように、描いた大きさからの比で変える
+  // （外の円に収まる大きさより大きくしても、描く番号は外の円の内側で止まる）。範囲の端で止める。
   function resized(entry, handle, press, point, viewport) {
     const { marking } = entry;
     const scale = viewport.scale ?? 1;
@@ -92,8 +104,8 @@
       value = marking.outer + (2 * moved) / geometry().SQRT3_HALF;
     if (handle.kind === 'inner') {
       field = root.SigK.markingRules.innerFieldOf(marking.shape);
-      const reach = innerReachOf(marking);
-      value = field === 'fontSize' ? marking.fontSize * Math.max(0.01, (reach + moved) / reach) : marking[field] + 2 * moved;
+      const reach = innerReachOf(entry);
+      value = field === 'fontSize' ? fontSizeAt(entry, reach, moved) : marking[field] + 2 * moved;
     }
     const next = root.SigK.markingRules.clampedSize(marking, field, value);
     const center = geometry().centerOf(entry.rect).map((each) => Math.round(each * 100) / 100);

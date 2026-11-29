@@ -134,7 +134,10 @@ test('ワーカーの部品と数字の表は、画面と同じ（形 5 種・�
   assert.deepEqual(workerGeometry.GLYPHS, markingGlyphs.GLYPHS);
   assert.deepEqual(WORKER_RANGES, Object.fromEntries(Object.entries(markingRules.RANGES).map(([field, range]) => [field, [...range]])));
   for (const shape of markingRules.SHAPES) {
-    for (const [lineWidth, extra] of [[3, {}], [12, { outer: 20, dot: 20, ring: 5 }], [1, { number: 1234, fontSize: 40 }]]) {
+    // 番号付き丸の番号を縮めて描く場合（4 桁・外の円を小さくした・線の内側が無い。決定102 ⑥）も同じ。
+    const cases = [[3, {}], [12, { outer: 20, dot: 20, ring: 5 }], [1, { number: 1234, fontSize: 40 }], [3, { outer: 82.1, number: 1234 }],
+      [5, { outer: 41.05, fontSize: 25, number: 12 }], [3, { outer: 4, dot: 1, ring: 1 }]];
+    for (const [lineWidth, extra] of cases) {
       const marking = { ...markingRules.DEFAULTS, ...extra, shape, ...(shape === 'number' ? { number: extra.number ?? 7 } : {}) };
       const entry = { lineWidth, marking, ...markingGeometry.frameOf(marking, [123.45, 456.78]) };
       assert.deepEqual(workerGeometry.partsOf(entry), markingGeometry.partsOf(entry), `${shape} ${lineWidth}`);

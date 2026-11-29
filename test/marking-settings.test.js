@@ -17,7 +17,7 @@ const rules = globalThis.SigK.markingRules;
 test('形・大きさの範囲と既定は renderer/marking-rules.js と同じ。線の太さの既定は 3pt', () => {
   assert.deepEqual(MARKING_SHAPES, [...rules.SHAPES]);
   assert.deepEqual(MARKING_RANGES, Object.fromEntries(Object.entries(rules.RANGES).map(([field, range]) => [field, [...range]])));
-  assert.deepEqual(MARKING_DEFAULTS, { ...rules.DEFAULTS, lineWidth: rules.DEFAULT_LINE_WIDTH });
+  assert.deepEqual(MARKING_DEFAULTS, { ...rules.DEFAULTS, numberOuter: rules.NUMBER_OUTER, lineWidth: rules.DEFAULT_LINE_WIDTH });
   assert.deepEqual(markingDefaults(), { annotMarking: MARKING_DEFAULTS });
   assert.deepEqual(ANNOT_DEFAULTS.annotMarking, MARKING_DEFAULTS);
   assert.equal(ANNOT_DEFAULTS.annotColors.marking, '#ff0000');
@@ -40,17 +40,22 @@ test('印が 3 より前の設定は、1.4.0 の既定と同じ値の欄だけ�
   assert.deepEqual(migrateMarking(legacy, '2'), migrated, '印が数でなければ印が無いのと同じ');
   assert.equal(migrateMarking(undefined, 2), undefined);
   // annotation-settings.js の読み込みで、印 2 の設定に当たる。
+  // 1.4.0 には番号付き丸の外の円（numberOuter）が無いので、既定の 82.1 になる。
   const picked = pickAnnotSettings({ annotPaletteVersion: 2, annotMarking: legacy });
-  assert.deepEqual(picked.annotMarking, migrated);
+  assert.deepEqual(picked.annotMarking, { ...migrated, numberOuter: 82.1 });
   assert.equal(picked.annotPaletteVersion, 3);
-  assert.deepEqual(pickAnnotSettings({ annotPaletteVersion: 3, annotMarking: legacy }).annotMarking, legacy);
+  assert.deepEqual(pickAnnotSettings({ annotPaletteVersion: 3, annotMarking: legacy }).annotMarking, { ...legacy, numberOuter: 82.1 });
   // 自分で外の円を 10 にしていて、中の円が 1.4.0 の既定の 9 のままなら、中の円は 15 ではなく外の円の 10 で頭打ちになる。
   assert.equal(pickAnnotSettings({ annotPaletteVersion: 2, annotMarking: { ...legacy, outer: 10 } }).annotMarking.dot, 10);
 });
 
 test('読み込みは欄ごとに範囲を見て、受け取れない欄は既定へ落とす。中の円は外の円で頭打ち', () => {
   const picked = pickMarkingSettings({ annotMarking: { shape: 'number', outer: 50, dot: 60, ring: 'x', cross: 2, fontSize: 24, lineWidth: 5 } }, markingDefaults()).annotMarking;
-  assert.deepEqual(picked, { shape: 'number', outer: 50, dot: 50, ring: 50, cross: 150, fontSize: 24, lineWidth: 5 });
+  assert.deepEqual(picked, { shape: 'number', outer: 50, dot: 50, ring: 50, cross: 150, fontSize: 24, numberOuter: 82.1, lineWidth: 5 });
+  // 番号付き丸の外の円は、ほかの形の外の円と同じ範囲（4〜720）。
+  assert.equal(pickMarkingSettings({ annotMarking: { numberOuter: 60 } }, markingDefaults()).annotMarking.numberOuter, 60);
+  assert.equal(pickMarkingSettings({ annotMarking: { numberOuter: 721 } }, markingDefaults()).annotMarking.numberOuter, 82.1);
+  assert.equal(pickMarkingSettings({ annotMarking: { numberOuter: '60' } }, markingDefaults()).annotMarking.numberOuter, 82.1);
   assert.deepEqual(pickMarkingSettings({ annotMarking: { shape: 'star', lineWidth: 2.5 } }, markingDefaults()).annotMarking, MARKING_DEFAULTS);
   assert.deepEqual(pickMarkingSettings({}, markingDefaults()).annotMarking, MARKING_DEFAULTS);
   assert.deepEqual(pickAnnotSettings({ annotMarking: { shape: 'caution' } }).annotMarking.shape, 'caution');

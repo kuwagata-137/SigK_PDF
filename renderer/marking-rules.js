@@ -30,6 +30,10 @@
   // 既定（確定事項F3。決定102 ⑥で外の円 100・中の円 15 に変更）。十字線は外の円の直径の 1.5 倍（ユーザーの指示「デフォルトは1.5倍の倍率」）。
   // 二重丸の中の円と番号付き丸の文字サイズは 50（版 1.4.0 の既定の比 16/32 を保つ。質問 MK2 案A）。
   const DEFAULTS = Object.freeze({ shape: 'target', outer: 100, dot: 15, ring: 50, cross: 150, fontSize: 50 });
+  // 番号付き丸の外の円の直径の既定（決定102 ⑥・質問 MK2「中に数字が入るパターンは外円を数字の大きさと合うように小さくする。」・MK5 案B）。
+  // 文字サイズ 50・線の太さ 3 の 2 桁の番号が、余白 0.1 倍で収まる最小の値（82 では 0.08 pt 足りず、番号を縮めて描くことになる）。
+  // ほかの形の外の円（DEFAULTS.outer）とは別に、次に配置する値として記憶する（Claude の判断）。
+  const NUMBER_OUTER = 82.1;
   // 外の円の直径に合わせて同じ比で変える大きさ（質問 MK3 案A）。
   const SCALED_FIELDS = Object.freeze(['dot', 'ring', 'cross', 'fontSize']);
   const DEFAULT_LINE_WIDTH = 3;
@@ -126,6 +130,21 @@
     return withSize(marking, field, size) ?? copyMarking(marking);
   }
 
+  // 次に配置する値の記憶 next（{ shape, outer, dot, ring, cross, fontSize, numberOuter }）の、形 shape の marking（番号は持たない）。
+  // 番号付き丸の外の円は numberOuter、ほかの形は outer。中の円は外の円で止める。
+  function nextMarkingOf(next, shape = next.shape) {
+    const outer = shape === 'number' ? next.numberOuter : next.outer;
+    return { shape, outer, dot: Math.min(next.dot, outer), ring: Math.min(next.ring, outer), cross: next.cross, fontSize: next.fontSize };
+  }
+
+  // 大きさを変えた marking を、次に配置する値の記憶 next に戻す（形は next のまま）。番号付き丸は外の円（numberOuter）と文字サイズだけ、
+  // ほかの形は外の円・中の円・十字線だけを戻す（形ごとの外の円に合わせて変えた値だけを記憶する。Claude の判断）。
+  function foldNext(next, marking) {
+    if (marking.shape === 'number')
+      return { ...next, numberOuter: marking.outer, fontSize: marking.fontSize };
+    return { ...next, outer: marking.outer, dot: marking.dot, ring: marking.ring, cross: marking.cross };
+  }
+
   // 番号を替えた marking。番号付き丸でないか、1〜9999 の整数でなければ null。
   function withNumber(marking, number) {
     if (marking.shape !== 'number' || !isNumber(number))
@@ -157,6 +176,7 @@
     RANGES,
     NUMBER_MAX,
     DEFAULTS,
+    NUMBER_OUTER,
     DEFAULT_LINE_WIDTH,
     DEFAULT_COLOR,
     isShape,
@@ -169,6 +189,8 @@
     withSize,
     scaledTo,
     clampedSize,
+    nextMarkingOf,
+    foldNext,
     withNumber,
     sizeRowsOf,
     innerFieldOf,

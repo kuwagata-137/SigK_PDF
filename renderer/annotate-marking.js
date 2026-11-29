@@ -40,15 +40,16 @@
     return Math.round(value * 100) / 100;
   }
 
+  // 次に配置する値の記憶 state.next は、番号付き丸の外の円 numberOuter も持つ（決定102 ⑥。marking-rules.js の nextMarkingOf・foldNext）。
   function reset() {
     const { shape, outer, dot, ring, cross, fontSize } = rules().DEFAULTS;
-    state.next = { shape, outer, dot, ring, cross, fontSize };
+    state.next = { shape, outer, dot, ring, cross, fontSize, numberOuter: rules().NUMBER_OUTER };
     state.lineWidth = rules().DEFAULT_LINE_WIDTH;
   }
 
-  // 次に配置する形と大きさ（番号は持たない）。
+  // 次に配置する形と大きさ（番号は持たない。番号付き丸なら外の円は numberOuter）。
   function getNext() {
-    return { ...state.next };
+    return rules().nextMarkingOf(state.next);
   }
 
   function getLineWidth() {
@@ -59,7 +60,7 @@
     root.SigK.shell?.persist?.({ annotMarking: partial });
   }
 
-  // 起動時に settings.json の annotMarking から戻す。範囲の外の欄は今の値のまま。
+  // 起動時に settings.json の annotMarking から戻す。範囲の外の欄は今の値のまま（中の円は getNext が外の円で止める）。
   function apply(memo) {
     if (rules().isShape(memo?.shape))
       state.next.shape = memo.shape;
@@ -67,12 +68,12 @@
       if (rules().inRange(field, memo?.[field]))
         state.next[field] = memo[field];
     }
-    state.next.dot = Math.min(state.next.dot, state.next.outer);
-    state.next.ring = Math.min(state.next.ring, state.next.outer);
+    if (rules().inRange('outer', memo?.numberOuter))
+      state.next.numberOuter = memo.numberOuter;
     if (root.SigK.annotationPresets.isLineWidth(memo?.lineWidth))
       state.lineWidth = memo.lineWidth;
     refresh();
-    return { ...getNext(), lineWidth: state.lineWidth };
+    return { ...state.next, lineWidth: state.lineWidth };
   }
 
   function rememberLineWidth(width) {
@@ -83,10 +84,9 @@
     return true;
   }
 
-  // 次に配置する形と大きさを記憶する（marking は形と大きさの欄を持つもの。番号は記憶しない）。
-  function rememberNext(marking) {
-    const { shape, outer, dot, ring, cross, fontSize } = marking;
-    state.next = { shape, outer, dot, ring, cross, fontSize };
+  // 次に配置する値の記憶を next（reset と同じ欄）にして、settings.json にも書く（番号は記憶しない）。
+  function rememberNext(next) {
+    state.next = { ...next };
     persist({ ...state.next });
   }
 
@@ -170,12 +170,12 @@
     const entry = selectedMarking();
     if (entry === null && annotate().drawingTool() !== 'marking')
       return false;
-    const marking = rules().withSize(entry?.marking ?? state.next, field, value);
+    const marking = rules().withSize(entry?.marking ?? getNext(), field, value);
     if (marking === null)
       return false;
     if (entry !== null)
       commitMarking(entry, marking);
-    rememberNext({ ...marking, shape: state.next.shape });
+    rememberNext(rules().foldNext(state.next, marking));
     refresh();
     return true;
   }

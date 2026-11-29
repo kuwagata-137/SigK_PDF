@@ -94,10 +94,32 @@ test('rect は描く範囲の外接で、中心が位置。照準は十字線、
   const caution = markingEntry({ ...TARGET, shape: 'caution' }).rect;
   assert.deepEqual(caution, [84, 686.14, 116, 713.86]);
   assert.deepEqual(geometry.centerOf(caution), [100, 700]);
-  // 番号が外の円より大きければ、番号の範囲まで広げる。
+  // 番号付き丸は、番号が外の円より大きくても外の円の直径だけ（番号を縮めて描く。決定102 ⑥・質問 MK4）。
   const wide = markingEntry({ ...TARGET, shape: 'number', number: 1234, fontSize: 40 });
-  assert.ok(wide.rect[2] - wide.rect[0] > 32);
+  assert.deepEqual(wide.rect, [84, 684, 116, 716]);
   assert.deepEqual(geometry.centerOf(wide.rect), [100, 700]);
+});
+
+test('番号付き丸の外の円の既定は 82.1pt で、文字サイズ 50pt・線の太さ 3pt の 2 桁の番号が余白 0.1 倍で収まる最小の値（決定102 ⑥・質問 MK2・MK4・MK5）', () => {
+  const glyphs = globalThis.SigK.markingGlyphs;
+  assert.equal(rules.NUMBER_OUTER, 82.1);
+  assert.equal(glyphs.MARGIN_RATIO, 0.1);
+  assert.equal(glyphs.fittedFontSize(99, 50, rules.NUMBER_OUTER - 6), 50, '82.1pt なら 2 桁は縮めない');
+  assert.ok(glyphs.fittedFontSize(99, 50, 82 - 6) < 50, '82pt では 2 桁がわずかに収まらない');
+  assert.equal(glyphs.fittedFontSize(9, 50, rules.NUMBER_OUTER - 6), 50, '1 桁も縮めない');
+});
+
+test('次に配置する値の記憶から、形ごとの marking を作り、大きさを変えた marking を形ごとの欄だけ戻す（番号付き丸の外の円は numberOuter）', () => {
+  const next = { shape: 'target', outer: 100, dot: 15, ring: 50, cross: 150, fontSize: 50, numberOuter: 82.1 };
+  assert.deepEqual(rules.nextMarkingOf(next), { shape: 'target', outer: 100, dot: 15, ring: 50, cross: 150, fontSize: 50 });
+  assert.deepEqual(rules.nextMarkingOf(next, 'number'), { shape: 'number', outer: 82.1, dot: 15, ring: 50, cross: 150, fontSize: 50 });
+  assert.equal(rules.nextMarkingOf({ ...next, numberOuter: 30 }, 'number').ring, 30, '中の円は外の円で止める');
+  // 番号付き丸の外の円を 164.2 にすると、文字サイズも同じ比で 100 になり、ほかの形の外の円・中の円・十字線は変わらない。
+  const number = rules.withSize(rules.nextMarkingOf(next, 'number'), 'outer', 164.2);
+  assert.deepEqual(rules.foldNext(next, number), { ...next, numberOuter: 164.2, fontSize: 100 });
+  // ほかの形の外の円を 200 にすると、中の円・十字線が同じ比で変わり、番号付き丸の外の円と文字サイズは変わらない。
+  const target = rules.withSize(rules.nextMarkingOf(next), 'outer', 200);
+  assert.deepEqual(rules.foldNext(next, target), { ...next, outer: 200, dot: 30, ring: 100, cross: 300 });
 });
 
 test('1 件の形: マーキングは線の色と marking を持ち、ほかの種類は marking を持てない', () => {

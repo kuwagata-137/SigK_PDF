@@ -4,15 +4,17 @@
 // pickAnnotSettings・mergeAnnotUi のキーの並びへ広げる（200 行の目安で分けた）。色と透明度は、ほかの書き込みツールと同じく
 // annotColors.marking・annotOpacity.marking に記憶する。
 //
-//   annotMarking … { shape, outer, dot, ring, cross, fontSize, lineWidth }
+//   annotMarking … { shape, outer, dot, ring, cross, fontSize, numberOuter, lineWidth }
 //     shape は 'target'・'double'・'crosshair'・'number'・'caution'。大きさは pt で、範囲と既定は renderer/marking-rules.js と同じ
 //     （プロセスが違うので import はできない。test/marking-settings.test.js が一致を見張る）。中の円（dot・ring）は外の円以下。
+//     numberOuter は番号付き丸の外の円の直径（範囲は outer と同じ。決定102 ⑥）。outer はほかの 4 つの形の外の円（注意マークは三角形の幅）。
 //     線の太さは 1〜40 の整数（ほかの書き込みツールと同じ）
 
 const MARKING_SHAPES = ['target', 'double', 'crosshair', 'number', 'caution'];
 const MARKING_RANGES = { outer: [4, 720], dot: [1, 720], ring: [1, 720], cross: [4, 1440], fontSize: [4, 200] };
-// 決定102 ⑥で、外の円 100・中の円 15・十字線 150（外の円の 1.5 倍）、二重丸の中の円と番号付き丸の文字サイズ 50（質問 MK2 案A）に変更した。
-const MARKING_DEFAULTS = { shape: 'target', outer: 100, dot: 15, ring: 50, cross: 150, fontSize: 50, lineWidth: 3 };
+// 決定102 ⑥で、外の円 100・中の円 15・十字線 150（外の円の 1.5 倍）、二重丸の中の円と番号付き丸の文字サイズ 50（質問 MK2 案A）、
+// 番号付き丸の外の円 82.1（質問 MK2・MK4・MK5）に変更した。
+const MARKING_DEFAULTS = { shape: 'target', outer: 100, dot: 15, ring: 50, cross: 150, fontSize: 50, numberOuter: 82.1, lineWidth: 3 };
 // 1.4.0 の既定（決定101）。settings.json には、既定の値もそのまま書かれている（settings.js の save）。
 const LEGACY_MARKING_DEFAULTS = Object.freeze({ outer: 32, dot: 9, ring: 16, cross: 44.8, fontSize: 16 });
 // この版の移し替えを済ませた印（annotation-settings.js の annotPaletteVersion）。
@@ -41,6 +43,7 @@ function pickMarking(raw, fallback) {
     picked[field] = pick(field, (value) => inRange(field, value));
   picked.dot = Math.min(picked.dot, picked.outer);
   picked.ring = Math.min(picked.ring, picked.outer);
+  picked.numberOuter = pick('numberOuter', (value) => inRange('outer', value));
   picked.lineWidth = pick('lineWidth', isLineWidth);
   return picked;
 }

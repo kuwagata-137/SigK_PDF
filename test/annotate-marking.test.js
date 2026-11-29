@@ -154,7 +154,7 @@ test('次に配置する形・大きさ・線の太さ・色・透明度を記�
   SigK.annotate.setOpacity(0.5);
   SigK.annotate.setColor('#0070c0');
   const saved = shell.uiCalls.reduce((memo, patch) => ({ ...memo, ...(patch.annotMarking ?? {}) }), {});
-  assert.deepEqual(saved, { shape: 'double', outer: 100, dot: 15, ring: 20, cross: 150, fontSize: 50, lineWidth: 5 });
+  assert.deepEqual(saved, { shape: 'double', outer: 100, dot: 15, ring: 20, cross: 150, fontSize: 50, numberOuter: 82.1, lineWidth: 5 });
   assert.equal(shell.uiCalls.some((patch) => patch.annotOpacity?.marking === 0.5), true);
   assert.equal(shell.uiCalls.some((patch) => patch.annotColors?.marking === '#0070c0'), true);
   assert.equal(SigK.annotate.getLineWidth('square'), 2, '図形の線の太さは変わらない');
@@ -221,7 +221,7 @@ test('ドラッグで描く時も、外の円は 4〜720pt の範囲で止め、
   SigK.annotate.select(null);
   drag(shell, [50, 800], [51, 799.5]);
   assert.equal(added(shell).length, 4, '3px 以内の動きはクリックとして、既定の大きさで配置する');
-  assert.equal(added(shell)[3].marking.outer, 100);
+  assert.equal(added(shell)[3].marking.outer, 82.1, '番号付き丸の外の円の既定（決定102 ⑥）');
 });
 
 test('ドラッグの途中で Esc を押すと、描かずにやめる', async (t) => {

@@ -29,17 +29,14 @@
     return [(rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2];
   }
 
-  // 描く範囲の幅と高さ（pt）。照準は十字線、番号付き丸は番号がはみ出せばその分も含む。注意マークは正三角形の幅と高さ。
+  // 描く範囲の幅と高さ（pt）。照準は十字線がはみ出せばその分も含む。注意マークは正三角形の幅と高さ。番号付き丸の番号は外の円の内側に
+  // 縮めて描くので（numberSizeOf）、外の円の直径だけ。
   function sizeOf(marking) {
     const { shape, outer } = marking;
     if (shape === 'caution')
       return [outer, outer * SQRT3_HALF];
     if (shape === 'crosshair')
       return [Math.max(outer, marking.cross), Math.max(outer, marking.cross)];
-    if (shape === 'number') {
-      const box = glyphs().boxOf(marking.number, marking.fontSize);
-      return [Math.max(outer, box.width), Math.max(outer, box.height)];
-    }
     return [outer, outer];
   }
 
@@ -59,6 +56,14 @@
   function circlePart(center, diameter, lineWidth) {
     const { width, r } = ringOf(diameter, lineWidth);
     return { type: 'circle', center, r: round(r), width: round(width) };
+  }
+
+  // 番号付き丸の番号を描く文字サイズ（pt）。外の円の線の内側に収まらなければ縮める（決定102 ⑥・質問 MK4・MK5）。プロパティパネルの
+  // 文字サイズ（marking.fontSize）は変えず、描く時だけ縮める（画面・印刷・保存の外観が同じ大きさで描く）。
+  function numberSizeOf(entry) {
+    const { marking } = entry;
+    const width = round(ringOf(marking.outer, entry.lineWidth).width);
+    return glyphs().fittedFontSize(marking.number, marking.fontSize, marking.outer - 2 * width);
   }
 
   function crossParts(center, length, width) {
@@ -98,13 +103,16 @@
       case 'double': return [outer, circlePart(center, marking.ring, lineWidth)];
       case 'crosshair': return [outer, ...crossParts(center, marking.cross, outer.width)];
       default: {
-        const { strokes, lineWidth: width } = glyphs().strokesOf(marking.number, marking.fontSize, center);
+        const size = numberSizeOf(entry);
+        if (size <= 0)
+          return [outer];
+        const { strokes, lineWidth: width } = glyphs().strokesOf(marking.number, size, center);
         return [outer, ...strokes.map((points) => ({ type: 'polyline', points, width, closed: false }))];
       }
     }
   }
 
-  // ---- 当たり（確定事項F5。外の円の内側全体と、はみ出した十字線・番号） ----
+  // ---- 当たり（確定事項F5。外の円の内側全体と、はみ出した十字線） ----
 
   function distanceToSegment(point, a, b) {
     return root.SigK.shapeGeometry.distanceToSegment(point, a, b);
@@ -125,7 +133,7 @@
     return [[(x1 + x2) / 2, y2], [x2, y1], [x1, y1]];
   }
 
-  // 点が描く範囲の中か（外の円・三角形の内側全体。照準の十字線と番号付き丸の番号がはみ出せば、その範囲も）。tolerance は余裕（pt）。
+  // 点が描く範囲の中か（外の円・三角形の内側全体。照準の十字線がはみ出せば、その範囲も）。tolerance は余裕（pt）。
   function hits(entry, point, tolerance = 0) {
     const { marking } = entry;
     if (marking.shape === 'caution') {
@@ -135,10 +143,6 @@
     const center = centerOf(entry.rect);
     if (Math.hypot(point[0] - center[0], point[1] - center[1]) <= marking.outer / 2 + tolerance)
       return true;
-    if (marking.shape === 'number') {
-      const [x1, y1, x2, y2] = entry.rect;
-      return point[0] >= x1 - tolerance && point[0] <= x2 + tolerance && point[1] >= y1 - tolerance && point[1] <= y2 + tolerance;
-    }
     if (marking.shape !== 'crosshair')
       return false;
     const reach = ringOf(marking.outer, entry.lineWidth).width / 2 + tolerance;
@@ -164,5 +168,5 @@
   }
 
   const SigK = (root.SigK = root.SigK || {});
-  SigK.markingGeometry = { SQRT3_HALF, BANG, centerOf, sizeOf, frameOf, ringOf, partsOf, hits, outlineOf };
+  SigK.markingGeometry = { SQRT3_HALF, BANG, centerOf, sizeOf, frameOf, ringOf, numberSizeOf, partsOf, hits, outlineOf };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -148,6 +148,30 @@ test('数値欄で大きさを変える。範囲の外・中の円が外の円�
   assert.deepEqual([current(shell).marking.outer, current(shell).marking.dot], [10, 4]);
 });
 
+test('番号付き丸は外の円 82.1pt で配置し、番号を 4 桁にしても文字サイズの値は変えず、番号を縮めて外の円の内側に描く（決定102 ⑥・質問 MK4）', async (t) => {
+  const shell = await withShell(t);
+  const { SigK } = shell;
+  const rows = rowsOf(shell.document);
+  place(shell, [200, 600], 'number');
+  assert.deepEqual([current(shell).marking.outer, current(shell).marking.fontSize], [82.1, 50]);
+  assert.deepEqual([rows.outerField.value, rows.innerField.value], ['82.1', '50']);
+  enter(shell, rows.numberField, '1234');
+  assert.deepEqual([current(shell).marking.outer, current(shell).marking.fontSize], [82.1, 50], '外の円も文字サイズの値も変えない');
+  assert.equal(rows.innerField.value, '50');
+  const drawn = SigK.markingGeometry.numberSizeOf(current(shell));
+  assert.ok(drawn < 50);
+  // 丸いハンドルは、描いた番号の右端から半径 5px だけ右。
+  const scale = SigK.viewer.getTextLayer(0).viewport.scale;
+  const [cx] = px(shell, [200, 600]);
+  const halfWidth = SigK.markingGlyphs.boxOf(1234, drawn).width / 2;
+  assert.ok(Math.abs(SigK.annotationFrame.shown().shape.handles[4].at[0] - (cx + halfWidth * scale + 5)) < 1);
+  // 縮めて描いている時に丸いハンドルを外へドラッグしても、文字サイズの値は小さくしない。内へドラッグすると、描いた大きさから縮める。
+  dragHandle(shell, 'inner', [3 * scale, 0]);
+  assert.equal(current(shell).marking.fontSize, 50);
+  dragHandle(shell, 'inner', [-halfWidth / 2 * scale, 0]);
+  assert.ok(Math.abs(current(shell).marking.fontSize - drawn / 2) < 0.2);
+});
+
 test('番号の数値欄で番号付き丸の番号を変える', async (t) => {
   const shell = await withShell(t);
   const rows = rowsOf(shell.document);
