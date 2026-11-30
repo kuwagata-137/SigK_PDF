@@ -48,9 +48,11 @@
     chip.setAttribute('aria-label', `${label}（${name.textContent}）の一覧を表示`);
   }
 
-  // 左側のボタン。絵を役割に合わせ、帯を直前の色にする。
+  // 左側のボタン。絵を役割に合わせ、帯を直前の色にする。塗りの直前の色が塗りなし（null）なら、帯を「なし」の見本と同じ黒枠に中身は
+  // 白にする（決定102 ⑤・質問 SH6 案B）。
   function renderMain(main, role, label) {
     const color = memory()?.lastOf(role) ?? null;
+    main.querySelector('.bar').classList.toggle('none', color === null);
     if (main.dataset.icon !== ICON_OF_ROLE[role]) {
       main.dataset.icon = ICON_OF_ROLE[role];
       const holder = main.querySelector('.ico');
@@ -60,7 +62,7 @@
     }
     main.dataset.role = role;
     main.querySelector('.bar').style.background = color ?? '';
-    const text = `${label}を ${palette().labelOf(color)} に変更`;
+    const text = color === null ? `${label}をなしに変更` : `${label}を ${palette().labelOf(color)} に変更`;
     root.SigK.tipContent.text(main, text);
     main.setAttribute('aria-label', text);
   }
@@ -99,7 +101,8 @@
     };
   }
 
-  // 色の行の ▼ を押した。線なしは、塗りのある四角・丸があるときだけ選べる（spec-4b-1b 確定事項4）。
+  // 色の行の ▼ を押した。線なしは、見出し「枠線」のラジオボタン「なし」で選ぶので、色の一覧には［線なし］を表示しない
+  // （決定102 ④。spec-4b-1b 確定事項4 の［線なし］を削除した）。
   function openColor(chip, title, view) {
     cancelPreview();
     if (view === null)
@@ -108,7 +111,7 @@
       title,
       current: view.color.mixed ? null : view.color.value,
       role: roleOfLabel(title),
-      none: view.boxed ? { label: '線なし', enabled: view.strokeNoneEnabled } : null,
+      none: null,
       onPick: setColorOf,
       ...lineExtras(title, view),
     });
@@ -128,7 +131,8 @@
     });
   }
 
-  // テキストの枠線の ▼ を押した（spec-4b-4a 確定事項G4）。［枠線なし］はいつでも選べる。太さも選べる（spec-7-2 確定事項B3）。
+  // テキストの枠線の ▼ を押した（spec-4b-4a 確定事項G4）。太さも選べる（spec-7-2 確定事項B3）。枠線なしは、行「枠線」のラジオボタン
+  // 「なし」で選ぶので、色の一覧には［枠線なし］を表示しない（決定102 ④・質問 SH8 案B）。
   function openBorder(chip, view) {
     cancelPreview();
     if (view === null || (view.border ?? null) === null)
@@ -138,7 +142,7 @@
       title: view.border.label,
       current: view.border.mixed ? null : view.border.value,
       role: 'line',
-      none: { label: '枠線なし', enabled: true },
+      none: null,
       onPick: (color) => annotate().setBorder(color),
       widths: width ? { current: width.mixed ? null : width.value, onPick: (value) => annotate().setLineWidth(value) } : null,
     });
@@ -157,15 +161,16 @@
     });
   }
 
-  // 左側のボタンを押した。直前の色を、一覧で同じ色を選んだときと同じように当てる（spec-7-2 確定事項A5）。
+  // 左側のボタンを押した。直前の色を、一覧で同じ色を選んだときと同じように当てる（spec-7-2 確定事項A5）。塗りの直前の色が塗りなしなら、
+  // 塗りつぶしなしを当てる（決定102 ⑤・質問 SH6 案B。線なしの四角・丸などには当てられない）。
   function applyLast(role, field) {
     cancelPreview();
     popover()?.close();
     const color = memory()?.lastOf(role) ?? null;
-    if (color === null)
-      return false;
     if (field === 'fill')
       return annotate().setFill(color);
+    if (color === null)
+      return false;
     if (field === 'border')
       return annotate().setBorder(color);
     return annotate().setColor(color);

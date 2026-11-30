@@ -55,13 +55,9 @@
       root.SigK.pointerMode?.apply(result.ui.viewPointer);
       // 注釈の色と文字の大きさ（spec-4-1 確定事項34、spec-4-2 確定事項21）。古い settings.json には無いことがある。
       root.SigK.annotate?.applyColors(result.ui.annotColors);
-      // 図形の塗り・線なし・線種（spec-4b-1b 確定事項23〜25）。
-      root.SigK.annotate?.applyFills(result.ui.annotFills);
-      root.SigK.annotate?.applyStrokeNone(result.ui.annotStrokeNone);
-      root.SigK.annotate?.applyLineStyles(result.ui.annotLineStyles);
-      // 図形の塗りの透明度とハッチング（spec-7-9 確定事項B2・C3）。
-      root.SigK.annotateFill?.applyFillOpacity(result.ui.annotFillOpacity);
-      root.SigK.annotateFill?.applyHatch(result.ui.annotHatch);
+      // 図形の書き込みツールごとの線の色・塗り・線なし・線種・線の太さ・透明度・塗りの透明度・ハッチング（決定102 ⑨・質問 SH7 案B）。
+      // 種類の値が無い欄は、版 1.4.0 までの共有の値（annotColors.shape など）を転記する。
+      root.SigK.shapeToolMemory?.apply(result.ui);
       // 四角・丸・×印の「縦横比を固定」（spec-7-9 確定事項D3）。古い settings.json には無いことがある。
       root.SigK.shapeRatio?.apply(result.ui.annotKeepRatio);
       // マーキングの次に配置する形・大きさ・線の太さ（spec-7-9 確定事項F5）。古い settings.json には無いことがある。
@@ -130,6 +126,8 @@
     root.SigK.tools.init(doc, win);
     root.SigK.toolsMerge.init(doc, win);
     root.SigK.toolsMergeList.init(doc, win);
+    // 帯で選択したページの番号を、範囲欄に入力する（版 1.5.0 の②）。
+    root.SigK.stripRangeFill.init(doc);
     root.SigK.toolsSplit.init(doc, win);
     root.SigK.toolsSplitView.init(doc, win);
     // 分割の盤（spec-2-2b）。右の欄の render から描き直されるので、右の欄の後に用意する。盤は選んでいる帯の中に入れる（spec-2-5 確定事項G1）。
@@ -219,6 +217,16 @@
     root.SigK.zoomInput.init(doc, win);
     root.SigK.viewerControls.init(doc, win);
     root.SigK.viewerWheel.init(doc, win);
+    // フルスクリーンモード（版 1.5.0 の①）。ボタンの結線は viewer-controls.js、F11 は viewer-keys.js、Esc は escape-order.js。
+    root.SigK.fullscreenMode.init(doc);
+    // このパソコンで使えるテキストのフォント（版 1.5.0 の③）。Windows のフォントを調べ終えたら、プロパティパネルの「フォント」の一覧に並べる。
+    // 一覧が届いたら、そのフォントで付けたテキストを、そのフォントで描き直す（届く前は Noto Sans JP で描いている）。
+    root.SigK.textFonts.onChange(() => {
+      root.SigK.viewer?.redrawAnnotations();
+      root.SigK.annotationProps?.refresh();
+    });
+    if (root.fontsAPI?.available === true)
+      root.fontsAPI.list().then((list) => root.SigK.textFonts.setAvailable(list), () => null);
     showAppVersion(doc);
     // 起動要求の受け口は**タブ層より後**、かつ**前回の見た目の復元が返った後**に結線する。
     // 購読を始めた時点でメインが溜めていた要求を流してくる（確定事項77）が、復元より先に

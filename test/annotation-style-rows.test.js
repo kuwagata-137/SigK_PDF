@@ -65,12 +65,22 @@ test('行の並びは 種類 → トリミングの当てるページと大き�
   const ids = [...shell.document.querySelectorAll('#props .props-body > .prop')].map((node) => node.id || 'kind');
   // 回転の行は不透明度の下（spec-4b-2 確定事項25）。文字の大きさは色の直後（spec-4b-4a 確定事項G1。960×600 でも見えるように）
   // トリミングの 2 行は種類の直後（spec-4b-6a 確定事項17。道具を持っている間だけ出す）。モザイクの 2 行はその次（spec-4b-6b 確定事項14）。
-  assert.deepEqual(ids, ['kind', 'props-trim-scope-row', 'props-trim-size-row', 'props-mosaic-block-row', 'props-mosaic-count-row', 'props-marking-shape-row', 'props-set-row', 'props-color-row', 'props-size-row', 'props-format-row', 'props-fill-row', 'props-style-row', 'props-border-row', 'props-width-row',
+  assert.deepEqual(ids, ['kind', 'props-trim-scope-row', 'props-trim-size-row', 'props-mosaic-block-row', 'props-mosaic-count-row', 'props-marking-shape-row', 'props-set-row', 'props-stroke-on-row', 'props-color-row', 'props-font-row', 'props-size-row', 'props-format-row', 'props-fill-row', 'props-style-row', 'props-border-row', 'props-width-row',
     'props-opacity-row', 'props-fill-opacity-row', 'props-hatch-row', 'props-hatch-color-row', 'props-hatch-gap-row', 'props-hatch-width-row',
     'props-marking-outer-row', 'props-marking-inner-row', 'props-marking-number-row', 'props-box-size-row', 'props-keep-ratio-row', 'props-angle-row', 'props-contents-row', 'props-author-row', 'props-page-row', 'props-text-row']);
   // 塗りの見出しの行は透明度の下（spec-7-9 確定事項B1）。塗りつぶしの行は、四角・丸・閉じた多角形の時だけ塗りの見出しの下へ移す。
   // 大きさと縦横比を固定の行は回転の行のすぐ上（spec-7-9 確定事項D1）。マーキングの形の行は一括の行の上、大きさと番号の行は
-  // 大きさ（幅・高さ）の行の上（spec-7-9 確定事項F2・F4）。
+  // 大きさ（幅・高さ）の行の上（spec-7-9 確定事項F2・F4）。フォントの行は文字の色の下（版 1.5.0 の③。spec-7-11）。
+  // 枠線のあり・なしの行は見出し「枠線」のすぐ下（決定102 ④）。
+});
+
+// jsdom は shell.css を読まないので、見本と絵の色は CSS の文字で見張る（決定102 ⑤）。
+test('「現在の色」の「なし」の見本は黒枠に中身は白で赤い斜線が無く、色の一覧の［塗りなし］の絵は黒、［標準の色に戻す］の絵は赤（shell.css）', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'renderer', 'shell.css'), 'utf8');
+  assert.match(css, /\.chip-row \.sw\.none\{background:#fff; border-color:var\(--text\)\}/);
+  assert.doesNotMatch(css, /\.sw\.none::after/);
+  assert.match(css, /\.color-pop \.item\.none \.ico\{color:var\(--text\)\}/);
+  assert.match(css, /\.color-pop \.item\.reset \.ico\{color:var\(--danger\)\}/);
 });
 
 test('道具ごとに出す行と、色の行の見出しが替わる', async (t) => {
@@ -84,7 +94,7 @@ test('道具ごとに出す行と、色の行の見出しが替わる', async (t
   assert.equal(label(), '線の色');
   assert.deepEqual(shownStyles(document), ['solid', 'dashed', 'cloudy']);
   assert.equal(document.getElementById('props-fill-name').textContent, 'なし');
-  assert.equal(document.querySelector('#props-fill-row .cur .sw').classList.contains('none'), true, '「なし」は白地に斜線');
+  assert.equal(document.querySelector('#props-fill-row .cur .sw').classList.contains('none'), true, '「なし」は黒枠に中身は白（決定102 ⑤）');
   // ▼ は「…の一覧を表示」、左側は「…を 直前の色 に変更」と読み上げ、2 つのボタンを聞き分けられる（spec-7-2 確定事項A1）。
   assert.equal(document.getElementById('props-color').getAttribute('aria-label'), '線の色（#FF0000）の一覧を表示');
   assert.equal(document.getElementById('props-color-apply').getAttribute('aria-label'), '線の色を #ED7D31 に変更');

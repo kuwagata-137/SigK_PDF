@@ -435,6 +435,14 @@ const TEST_PRINTER_CONFIG = Object.freeze({
   ],
 });
 
+// 図形の書き込みツールごとの値（annotShapeStyles。決定102 ⑨）の部分更新を、メインと同じく種類ごと・欄ごとに重ねる。
+function mergeShapeStyles(current, patch) {
+  const merged = { ...(current ?? {}) };
+  for (const [kind, part] of Object.entries(patch ?? {}))
+    merged[kind] = { ...(merged[kind] ?? {}), ...part, hatch: { ...(merged[kind]?.hatch ?? {}), ...(part?.hatch ?? {}) } };
+  return merged;
+}
+
 async function createShell({
   appInfo = DEFAULT_APP_INFO,
   withApis = true,
@@ -445,6 +453,8 @@ async function createShell({
   openResults = [],
   recent = [],
   ui = DEFAULT_UI,
+  // fontsAPI.list() が返す、このパソコンで使える Windows のフォント（版 1.5.0 の③。[{ id, bold }]。同梱の Noto Sans JP は先頭に入れる）。
+  systemFonts = [],
   // パス → 読み込み結果。pdfAPI.read(path) がここを引く。
   files = {},
   // printAPI.print() が返すもの。取り消しや失敗の経路を作れる（関数なら、届いた指定で答えを変えられる）。
@@ -532,6 +542,9 @@ async function createShell({
   // メインへ知らせた未保存のタブ数と、確認の答え（spec-1-5 確定事項56）。
   const dirtyCalls = [];
   const closeAnswers = [];
+  // windowAPI.setFullScreen() に届いた値の並びと、メインからのフルスクリーンの変化を受ける口（版 1.5.0 の①）。
+  const fullScreenCalls = [];
+  const fullScreenHandlers = [];
   // taskAPI.run() に届いた spec の並びと、進捗を流す口（spec-1-6）。
   const taskCalls = [];
   // annotationAPI.readDetails() に届いた spec の並び（spec-4b-1a 確定事項20）。
@@ -756,6 +769,8 @@ async function createShell({
           // 図形の塗りの透明度とハッチング（spec-7-9 確定事項B2・C3）。ハッチングは欄ごとに重ねる。
           annotFillOpacity: { ...(savedUi.annotFillOpacity ?? {}), ...(patch?.annotFillOpacity ?? {}) },
           annotHatch: { shape: { ...(savedUi.annotHatch?.shape ?? {}), ...(patch?.annotHatch?.shape ?? {}) } },
+          // 図形の書き込みツールごとの値（決定102 ⑨）。種類ごと・欄ごとに重ね、ハッチングは欄の中まで重ねる。
+          annotShapeStyles: mergeShapeStyles(savedUi.annotShapeStyles, patch?.annotShapeStyles),
           // 四角・丸・×印の「縦横比を固定」（spec-7-9 確定事項D3）。
           annotKeepRatio: patch?.annotKeepRatio ?? savedUi.annotKeepRatio,
           // マーキングの次に配置する値（spec-7-9 確定事項F5）。欄ごとに重ねる。
@@ -782,6 +797,20 @@ async function createShell({
         closeAnswers.push(ok);
         return { ok: true };
       },
+    };
+    // ウインドウのフルスクリーン（版 1.5.0 の①）。実際に画面全体へ広げるのはメイン側なので、呼ばれたことだけを控える。
+    window.windowAPI = {
+      available: true,
+      setFullScreen: async (on) => {
+        fullScreenCalls.push(on);
+        return { ok: true, fullScreen: on === true };
+      },
+      onFullScreenChanged: (callback) => fullScreenHandlers.push(callback),
+    };
+    // テキストの書き込みに使えるフォント（版 1.5.0 の③）。実際に Windows のフォントを調べるのはメイン側（font-catalog.js）。
+    window.fontsAPI = {
+      available: true,
+      list: async () => [{ id: 'noto-sans-jp', bold: true }, ...systemFonts],
     };
     // 印刷（spec-1-4 確定事項30）。実際に紙へ送るのはメイン側なので、
     // ここは呼ばれたことと渡された値だけを控える。
@@ -940,6 +969,9 @@ async function createShell({
     fireProgress: (progress) => progressHandlers.forEach((handler) => handler(progress)),
     // メニューの「保存」「名前を付けて保存…」から届く合図。
     fireSaveRequest: (mode) => saveRequestHandlers.forEach((handler) => handler(mode)),
+    // windowAPI.setFullScreen() に届いた値の並び。fireFullScreenChanged はメインからのフルスクリーンの変化（Windows の操作で戻った時など）。
+    fullScreenCalls,
+    fireFullScreenChanged: (on) => fullScreenHandlers.forEach((handler) => handler(on)),
     // appCloseAPI.setDirty() に届いた数の並び（最後が「いま」）。
     dirtyCalls,
     // appCloseAPI.confirm() に返した答えの並び。
@@ -975,7 +1007,8 @@ async function createShell({
       return event;
     },
     // 右パネルの色・塗りのチップ（chipId）を押してパレットの窓を開き、色（#rrggbb）か［なし］（null）を押す
-    // （spec-4b-1b 確定事項6）。窓が開かないか、その色が無ければ落とす。
+    // （spec-4b-1b 確定事項6）。窓が開かないか、その色が無ければ落とす。線の色の［線なし］は削除した（決定102 ④）ので、
+    // 線の色の null は落ちる。
     pickColor: (chipId, color) => {
       window.document.getElementById(chipId).dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
       const pop = window.document.getElementById('color-pop');

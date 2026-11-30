@@ -10,10 +10,12 @@
   // 選んでいる書き込みが吹き出しか、何も選んでいなければ持っている道具で決める。
 
   // 次に置くテキスト（text）と吹き出し（callout）の書式。border は枠線の色（null は枠線なし）、borderWidth は枠線を付けるときの太さ。
+  // font はフォントの id（版 1.5.0 の③）。既定の Noto Sans JP（質問 FT2 の推奨案A）の間は持たない。
   const nextStyles = { text: { bold: false, italic: false, fill: null, border: null, borderWidth: 1 }, callout: { ...root.SigK.annotationPresets.DEFAULT_CALLOUT_STYLE } };
   const SETTING_KEYS = Object.freeze({ text: 'annotTextStyle', callout: 'annotCalloutStyle' });
   // 欄の名前 → 次に付ける値の名前（文字の大きさは annotate-tools.js が覚える）。
-  const NEXT_KEYS = Object.freeze({ bold: 'bold', italic: 'italic', fill: 'fill', border: 'border', lineWidth: 'borderWidth' });
+  // 枠線「あり」（borderOn。決定102 ④・質問 SH8 案B）は、当てた枠線の色を border に覚える。
+  const NEXT_KEYS = Object.freeze({ bold: 'bold', italic: 'italic', fill: 'fill', border: 'border', borderOn: 'border', lineWidth: 'borderWidth', font: 'font' });
 
   function annotate() {
     return root.SigK.annotate;
@@ -97,9 +99,41 @@
     return isColorOrNone(color) && applyText('border', color === null ? null : color.toLowerCase());
   }
 
+  // 枠線「なし」（行「枠線」のラジオボタン。決定102 ④・質問 SH8 案B）。1 件の時は、「あり」に戻す時のために元の枠線の色を記憶する
+  // （stroke-color-memo.js。2 件以上は annotate-bulk.js が記憶する）。
+  function setBorderNone() {
+    const entry = annotate().getSelection().length > 1 ? null : annotate().selectedEntry();
+    const before = entry?.borderColor ?? null;
+    if (!setBorder(null))
+      return false;
+    if (before !== null && (annotate().selectedEntry()?.borderColor ?? null) === null)
+      root.SigK.strokeColorMemo?.remember(annotate().getSelected(), before);
+    return true;
+  }
+
+  // 枠線「あり」。枠線の無いテキスト・吹き出しに、なしにする前の枠線の色を当てる。記憶が無ければ、行「枠線」の左側のボタンの色
+  // （直前の色。color-memory.js）を当てる（Claude の判断）。枠線のあるものは変えない。
+  function setBorderOn() {
+    const color = root.SigK.colorMemory?.lastOf('line') ?? '#000000';
+    if (annotate().getSelection().length > 1)
+      return root.SigK.annotateBulk.applyField('borderOn', color);
+    const entry = annotate().selectedEntry();
+    if ((entry?.borderColor ?? null) !== null)
+      return false;
+    return setBorder(entry === null ? color : root.SigK.strokeColorMemo.colorOf(entry, color));
+  }
+
   // 枠線の太さ（右パネルの太さの行。1〜40）。
   function setBorderWidth(width) {
     return presets().isLineWidth(width) && applyText('lineWidth', width);
+  }
+
+  // フォント（版 1.5.0 の③。このパソコンで使えるフォントの id）。太字は変えない（太字の書体が無いフォントの太字は、文字の線を
+  // 太くして描く。質問 FT3「案B 擬似太字」）。
+  function setTextFont(id) {
+    if (root.SigK.textFonts?.isAvailable(id) !== true)
+      return false;
+    return applyText('font', id);
   }
 
   // 次に置くテキスト（tool が 'callout' なら吹き出し。文字の大きさも持つ）の書式。
@@ -127,10 +161,12 @@
       next.borderWidth = style.borderWidth;
     if (tool === 'callout' && presets().isFontSize(style?.fontSize))
       next.fontSize = style.fontSize;
+    if (root.SigK.textFonts?.fontById(style?.font) !== null && typeof style?.font === 'string')
+      next.font = style.font;
     root.SigK.annotationProps?.refresh();
     return getNextStyle(tool);
   }
 
   const SigK = (root.SigK = root.SigK || {});
-  SigK.annotateTextStyle = { setFontSize, setTextFlag, setTextFill, setBorder, setBorderWidth, getNextStyle, applyNextStyle, rememberFor };
+  SigK.annotateTextStyle = { setFontSize, setTextFlag, setTextFill, setBorder, setBorderNone, setBorderOn, setBorderWidth, setTextFont, getNextStyle, applyNextStyle, rememberFor };
 })(typeof window !== 'undefined' ? window : globalThis);

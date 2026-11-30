@@ -9,9 +9,11 @@
   // free-text-style-view.js が持つ。
 
   // 塗りの透明度（fillOpacity）とハッチング（hatch。種類・色・間隔・線幅の一部）は spec-7-9 確定事項B2・C1 で追加した。
-  const FIELDS = Object.freeze(['color', 'strokeNone', 'fill', 'lineStyle', 'lineWidth', 'opacity', 'fontSize', 'bold', 'italic', 'border', 'fillOpacity', 'hatch']);
+  // 枠線「あり」（strokeOn。線なしの書き込みに、なしにする前の線の色を当てる。stroke-color-memo.js）は決定102 ④で、テキスト・吹き出しの
+  // 枠線「あり」（borderOn。value はなしにする前の色の記憶が無い時の色）は質問 SH8 案B で追加した。フォント（font）は決定102 ③で追加した。
+  const FIELDS = Object.freeze(['color', 'strokeNone', 'strokeOn', 'fill', 'lineStyle', 'lineWidth', 'opacity', 'fontSize', 'bold', 'italic', 'border', 'borderOn', 'fillOpacity', 'hatch', 'font']);
   // テキストにだけある欄（テキスト以外には当てない）。
-  const TEXT_ONLY = Object.freeze(['fontSize', 'bold', 'italic', 'border']);
+  const TEXT_ONLY = Object.freeze(['fontSize', 'bold', 'italic', 'border', 'font']);
 
   function style() {
     return root.SigK.shapeStyle;
@@ -54,6 +56,8 @@
   function appliesTo(field, entry, value) {
     if (entry === null || entry === undefined || entry.readonly === true)
       return false;
+    if (field === 'borderOn')
+      return entry.kind === 'text' && (entry.borderColor ?? null) === null;
     if (isTextField(field, entry))
       return textStyle().appliesTo(field, entry, value);
     if (TEXT_ONLY.includes(field))
@@ -61,6 +65,7 @@
     switch (field) {
       case 'color': return true;
       case 'strokeNone': return style().canFill(entry) && style().fillOf(entry) !== null;
+      case 'strokeOn': return style().canFill(entry);
       // 線なしのまま塗りなしにはできない（spec-4b-1b 確定事項4）。塗れるのは四角・丸と閉じた多角形（spec-4b-5a 確定事項5）。
       case 'fill': return style().canFill(entry) && (value !== null || entry.color !== null);
       case 'lineStyle': return hasLineStyles(entry.kind) && style().lineStylesOf(entry.kind).includes(value);
@@ -76,11 +81,14 @@
   function patchFor(field, value, entry) {
     if (!appliesTo(field, entry, value))
       return null;
+    if (field === 'borderOn')
+      return textStyle().patchFor('border', root.SigK.strokeColorMemo.colorOf(entry, value), entry);
     if (isTextField(field, entry))
       return textStyle().patchFor(field, value, entry);
     switch (field) {
       case 'color': return entry.color === value ? null : { color: value };
       case 'strokeNone': return entry.color === null ? null : { color: null };
+      case 'strokeOn': return entry.color !== null ? null : { color: root.SigK.strokeColorMemo.colorOf(entry) };
       case 'fill': return style().fillOf(entry) === value ? null : { fill: value };
       case 'lineStyle': return style().lineStyleOf(entry) === value ? null : { lineStyle: value };
       case 'lineWidth':
@@ -99,7 +107,7 @@
   // 色・間隔・線幅を使う（annotate-fill.js）。
   function hatchPatchOf(entry, partial) {
     const current = fill().hatchOf(entry);
-    const next = fill().mergeHatch(current, partial, root.SigK.annotateFill?.hatchMemo());
+    const next = fill().mergeHatch(current, partial, root.SigK.annotateFill?.hatchMemo(root.SigK.annotationPresets.kindOf(entry)));
     if (next === null)
       return current === null ? null : { hatch: null };
     return current !== null && ['pattern', 'color', 'gap', 'width'].every((key) => current[key] === next[key]) ? null : { hatch: next };
@@ -125,6 +133,8 @@
       bold: text ? entry.bold === true : null,
       italic: text ? entry.italic === true : null,
       border,
+      // フォント（版 1.5.0 の③）。既定の Noto Sans JP 以外のテキストだけ持つ（無い＝Noto Sans JP）。
+      ...(text && entry.font !== undefined ? { font: entry.font } : {}),
     };
   }
 
@@ -177,12 +187,18 @@
       lineWidth: textView.widthViewOf(live),
       opacity: valueOf(live.filter((target) => isOpacityKind(target.kind)), 'opacity'),
       ...textView.textViewsOf(live),
-      // パレットの［なし］。線なしは塗りのある四角・丸があるとき、塗りなしは線のある四角・丸か、テキストがあるときに選べる。
+      font: textView.fontViewOf(live),
+      // 線なし（見出し「枠線」のラジオボタン「なし」。決定102 ④）は塗りのある四角・丸があるとき、塗りなし（色の一覧の［塗りなし］）は
+      // 線のある四角・丸か、テキストがあるときに選べる（下の strokeNoneEnabled・fillNoneEnabled）。
       // 見出し「枠線」「塗り」で分けるか（塗りを持てる相手があり、テキストが無い時。spec-7-9 確定事項B1）と、塗りの行の値。
       split: boxed.length > 0 && texts.length === 0,
       fillOpacity: valueOf(boxed, 'fillOpacity'),
       hatch: hatchViewOf(boxed),
       boxed: boxed.length > 0,
+      // 枠線のあり・なし（ラジオボタン。決定102 ④）。value は枠線があれば true。
+      stroke: boxed.length === 0 ? null : valueOf(boxed.map((target) => ({ on: target.color !== null })), 'on'),
+      // 全部が枠線なしの四角・丸・閉じた多角形か（線の色・線種・線の太さ・透明度の行を非表示にする。質問 SH5 案A）。
+      strokeless: boxed.length === live.length && boxed.every((target) => target.color === null),
       strokeNoneEnabled: boxed.some((target) => target.fill !== null),
       fillNoneEnabled: boxed.some((target) => target.color !== null) || texts.length > 0,
     };

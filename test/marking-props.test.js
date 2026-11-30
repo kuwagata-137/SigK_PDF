@@ -86,7 +86,7 @@ test('マーキングの書き込みツールでは形の行と大きさの行�
   SigK.annotate.setTool('marking');
   assert.equal(rows.shape.hidden, false);
   assert.deepEqual([rows.outer.hidden, rows.inner.hidden, rows.number.hidden], [false, false, true]);
-  assert.deepEqual([rows.outerLabel.textContent, rows.outerField.value, rows.innerLabel.textContent, rows.innerField.value], ['外の円の直径', '32', '中の円の直径', '9']);
+  assert.deepEqual([rows.outerLabel.textContent, rows.outerField.value, rows.innerLabel.textContent, rows.innerField.value], ['外の円の直径', '100', '中の円の直径', '15']);
   const buttons = [...document.querySelectorAll('#props-marking-shape button')];
   assert.deepEqual(buttons.map((button) => [button.dataset.shape, button.getAttribute('aria-label'), button.dataset.tip]), [
     ['target', '点付き丸', 'marking.target'], ['double', '二重丸', 'marking.double'], ['crosshair', '照準', 'marking.crosshair'],
@@ -99,9 +99,9 @@ test('マーキングの書き込みツールでは形の行と大きさの行�
   assert.deepEqual(['props-fill-row', 'props-hatch-row', 'props-style-row', 'props-angle-row', 'props-box-size-row', 'props-keep-ratio-row'].map(shown), [false, false, false, false, false, false]);
   assert.equal(document.getElementById('props-width').value, '3');
   buttons[3].click();
-  assert.deepEqual([rows.innerLabel.textContent, rows.innerField.value], ['文字サイズ', '16']);
+  assert.deepEqual([rows.innerLabel.textContent, rows.innerField.value], ['文字サイズ', '50']);
   buttons[2].click();
-  assert.deepEqual([rows.innerLabel.textContent, rows.innerField.value], ['十字線の長さ', '44.8']);
+  assert.deepEqual([rows.innerLabel.textContent, rows.innerField.value], ['十字線の長さ', '150']);
   buttons[4].click();
   assert.deepEqual([rows.outerLabel.textContent, rows.inner.hidden], ['三角形の幅', true]);
   const entry = place(shell, [200, 600], 'number');
@@ -118,7 +118,7 @@ test('形のボタンで、選択中のマーキングの形を中心を保っ�
   document.querySelector('#props-marking-shape [data-shape="crosshair"]').click();
   assert.equal(current(shell).marking.shape, 'crosshair');
   assert.deepEqual(plain(center(current(shell).rect)), plain(before));
-  assert.ok(Math.abs(current(shell).rect[2] - current(shell).rect[0] - 44.8) < 1e-9, 'rect は十字線まで');
+  assert.ok(Math.abs(current(shell).rect[2] - current(shell).rect[0] - 150) < 1e-9, 'rect は十字線まで');
   document.querySelector('#props-marking-shape [data-shape="number"]').click();
   assert.equal(current(shell).marking.number, 1);
   SigK.pageEdit.undo();
@@ -131,7 +131,9 @@ test('数値欄で大きさを変える。範囲の外・中の円が外の円�
   const rows = rowsOf(document);
   const entry = place(shell, [200, 600]);
   enter(shell, rows.outerField, '50');
-  assert.equal(current(shell).marking.outer, 50);
+  // 外の円を変えると、中の円・十字線・文字サイズも同じ比で変える（質問 MK3 案A）。
+  assert.deepEqual([current(shell).marking.outer, current(shell).marking.dot, current(shell).marking.cross], [50, 7.5, 75]);
+  assert.equal(rows.innerField.value, '7.5');
   assert.deepEqual(plain(center(current(shell).rect)), plain(center(entry.rect)));
   enter(shell, rows.innerField, '20');
   assert.equal(current(shell).marking.dot, 20);
@@ -141,9 +143,33 @@ test('数値欄で大きさを変える。範囲の外・中の円が外の円�
     assert.equal(field.value, text === '800' ? '50' : '20', `「${text}」`);
   }
   assert.deepEqual([current(shell).marking.outer, current(shell).marking.dot], [50, 20]);
-  // 外の円を中の円より小さくすると、中の円も合わせる。
+  // 外の円を小さくすると、中の円も同じ比で小さくする（20 × 10/50）。
   enter(shell, rows.outerField, '10');
-  assert.deepEqual([current(shell).marking.outer, current(shell).marking.dot], [10, 10]);
+  assert.deepEqual([current(shell).marking.outer, current(shell).marking.dot], [10, 4]);
+});
+
+test('番号付き丸は外の円 82.1pt で配置し、番号を 4 桁にしても文字サイズの値は変えず、番号を縮めて外の円の内側に描く（決定102 ⑥・質問 MK4）', async (t) => {
+  const shell = await withShell(t);
+  const { SigK } = shell;
+  const rows = rowsOf(shell.document);
+  place(shell, [200, 600], 'number');
+  assert.deepEqual([current(shell).marking.outer, current(shell).marking.fontSize], [82.1, 50]);
+  assert.deepEqual([rows.outerField.value, rows.innerField.value], ['82.1', '50']);
+  enter(shell, rows.numberField, '1234');
+  assert.deepEqual([current(shell).marking.outer, current(shell).marking.fontSize], [82.1, 50], '外の円も文字サイズの値も変えない');
+  assert.equal(rows.innerField.value, '50');
+  const drawn = SigK.markingGeometry.numberSizeOf(current(shell));
+  assert.ok(drawn < 50);
+  // 丸いハンドルは、描いた番号の右端から半径 5px だけ右。
+  const scale = SigK.viewer.getTextLayer(0).viewport.scale;
+  const [cx] = px(shell, [200, 600]);
+  const halfWidth = SigK.markingGlyphs.boxOf(1234, drawn).width / 2;
+  assert.ok(Math.abs(SigK.annotationFrame.shown().shape.handles[4].at[0] - (cx + halfWidth * scale + 5)) < 1);
+  // 縮めて描いている時に丸いハンドルを外へドラッグしても、文字サイズの値は小さくしない。内へドラッグすると、描いた大きさから縮める。
+  dragHandle(shell, 'inner', [3 * scale, 0]);
+  assert.equal(current(shell).marking.fontSize, 50);
+  dragHandle(shell, 'inner', [-halfWidth / 2 * scale, 0]);
+  assert.ok(Math.abs(current(shell).marking.fontSize - drawn / 2) < 0.2);
 });
 
 test('番号の数値欄で番号付き丸の番号を変える', async (t) => {
@@ -167,27 +193,29 @@ test('外の円の上下左右に四角いハンドル、中の円の右に丸�
   assert.equal(document.querySelector('.annot-frame-layer .rotate'), null);
   const scale = SigK.viewer.getTextLayer(0).viewport.scale;
   const [cx] = px(shell, [200, 600]);
-  assert.ok(Math.abs(shape.handles[1].at[0] - (cx + 16 * scale)) < 1, '右のハンドルは外の円の右端');
-  assert.ok(Math.abs(shape.handles[4].at[0] - (cx + 4.5 * scale + 5)) < 1, '中の円のハンドルは中の円の右端から半径 5px だけ右');
+  assert.ok(Math.abs(shape.handles[1].at[0] - (cx + 50 * scale)) < 1, '右のハンドルは外の円の右端');
+  assert.ok(Math.abs(shape.handles[4].at[0] - (cx + 7.5 * scale + 5)) < 1, '中の円のハンドルは中の円の右端から半径 5px だけ右');
   place(shell, [300, 600], 'caution');
   assert.deepEqual(plain(SigK.annotationFrame.shown().shape.handles.map((handle) => handle.kind)), ['outer', 'outer', 'outer', 'outer']);
 });
 
-test('四角いハンドルで外の円を、丸いハンドルで中の円を、中心を保って別々に変える。1 世代積む', async (t) => {
+test('四角いハンドルで外の円を（中の円も同じ比で）、丸いハンドルで中の円だけを、中心を保って変える。1 世代積む', async (t) => {
   const shell = await withShell(t);
   const { SigK } = shell;
   const entry = place(shell, [200, 600]);
   const scale = SigK.viewer.getTextLayer(0).viewport.scale;
   dragHandle(shell, 'outer-x2', [8 * scale, 0]);
-  assert.equal(current(shell).marking.outer, 48, '右へ 8pt で直径は 16pt 大きくなる');
-  assert.equal(current(shell).marking.dot, 9);
+  assert.equal(current(shell).marking.outer, 116, '右へ 8pt で直径は 16pt 大きくなる');
+  // 外の円のハンドルでも、中の円・十字線を同じ比で変える（質問 MK3 案A）。
+  assert.deepEqual([current(shell).marking.dot, current(shell).marking.cross], [17.4, 174]);
   assert.deepEqual(plain(center(current(shell).rect)), plain(center(entry.rect)));
+  // 中の円のハンドルは、中の円だけを変える（質問 MK3「中の円だけを変える操作は、どの案でも今までどおり使える」）。
   dragHandle(shell, 'inner', [3 * scale, 0]);
-  assert.equal(current(shell).marking.dot, 15);
-  assert.equal(current(shell).marking.outer, 48);
+  assert.equal(current(shell).marking.dot, 23.4);
+  assert.equal(current(shell).marking.outer, 116);
   // 中の円は外の円で止まる。
   dragHandle(shell, 'inner', [100 * scale, 0]);
-  assert.equal(current(shell).marking.dot, 48);
+  assert.equal(current(shell).marking.dot, 116);
   SigK.pageEdit.undo();
-  assert.equal(current(shell).marking.dot, 15);
+  assert.equal(current(shell).marking.dot, 23.4);
 });

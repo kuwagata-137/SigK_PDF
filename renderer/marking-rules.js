@@ -27,8 +27,15 @@
     fontSize: Object.freeze([4, 200]),
   });
   const NUMBER_MAX = 9999;
-  // 既定（確定事項F3）。十字線は外の円の直径の 1.4 倍。
-  const DEFAULTS = Object.freeze({ shape: 'target', outer: 32, dot: 9, ring: 16, cross: 44.8, fontSize: 16 });
+  // 既定（確定事項F3。決定102 ⑥で外の円 100・中の円 15 に変更）。十字線は外の円の直径の 1.5 倍（ユーザーの指示「デフォルトは1.5倍の倍率」）。
+  // 二重丸の中の円と番号付き丸の文字サイズは 50（版 1.4.0 の既定の比 16/32 を保つ。質問 MK2 案A）。
+  const DEFAULTS = Object.freeze({ shape: 'target', outer: 100, dot: 15, ring: 50, cross: 150, fontSize: 50 });
+  // 番号付き丸の外の円の直径の既定（決定102 ⑥・質問 MK2「中に数字が入るパターンは外円を数字の大きさと合うように小さくする。」・MK5 案B）。
+  // 文字サイズ 50・線の太さ 3 の 2 桁の番号が、余白 0.1 倍で収まる最小の値（82 では 0.08 pt 足りず、番号を縮めて描くことになる）。
+  // ほかの形の外の円（DEFAULTS.outer）とは別に、次に配置する値として記憶する（Claude の判断）。
+  const NUMBER_OUTER = 82.1;
+  // 外の円の直径に合わせて同じ比で変える大きさ（質問 MK3 案A）。
+  const SCALED_FIELDS = Object.freeze(['dot', 'ring', 'cross', 'fontSize']);
   const DEFAULT_LINE_WIDTH = 3;
   const DEFAULT_COLOR = '#ff0000';
   // 中の円のハンドルが変える欄（注意マークは無い）。中の円（dot・ring）は外の円より大きくしない。
@@ -86,7 +93,24 @@
     return next;
   }
 
-  // 大きさを 1 つ替えた marking。範囲の外・数でない値は null。外の円を中の円より小さくしたら、中の円も外の円に合わせる。
+  function clampTo(field, value) {
+    const [min, max] = RANGES[field];
+    return round(Math.min(max, Math.max(min, value)));
+  }
+
+  // 外の円の直径を outer にした marking。中の円・十字線・文字サイズも、外の円と同じ比で変える（決定102 ⑦・質問 MK3 案A「外の円と
+  // 同じ比で、十字線・中の円・文字サイズをすべて変える」）。範囲の端で止め、中の円は外の円で止める。線の太さは変えない。
+  function scaledTo(marking, outer) {
+    const ratio = outer / marking.outer;
+    const next = { ...copyMarking(marking), outer };
+    for (const field of SCALED_FIELDS)
+      next[field] = clampTo(field, marking[field] * ratio);
+    next.dot = Math.min(next.dot, outer);
+    next.ring = Math.min(next.ring, outer);
+    return next;
+  }
+
+  // 大きさを 1 つ替えた marking。範囲の外・数でない値は null。外の円を替えたら、ほかの大きさも同じ比で変える（scaledTo）。
   // 中の円を外の円より大きくする値は null（数値欄では今の値に戻す。確定事項F4）。
   function withSize(marking, field, value) {
     if (!SIZE_FIELDS.includes(field) || !Number.isFinite(value))
@@ -94,11 +118,7 @@
     const size = round(value);
     if (!inRange(field, size))
       return null;
-    const next = { ...copyMarking(marking), [field]: size };
-    if (field === 'outer') {
-      next.dot = Math.min(next.dot, size);
-      next.ring = Math.min(next.ring, size);
-    }
+    const next = field === 'outer' ? scaledTo(marking, size) : { ...copyMarking(marking), [field]: size };
     return next.dot > next.outer || next.ring > next.outer ? null : next;
   }
 
@@ -108,6 +128,21 @@
     const limit = (field === 'dot' || field === 'ring') ? Math.min(max, marking.outer) : max;
     const size = round(Math.min(limit, Math.max(min, Number.isFinite(value) ? value : marking[field])));
     return withSize(marking, field, size) ?? copyMarking(marking);
+  }
+
+  // 次に配置する値の記憶 next（{ shape, outer, dot, ring, cross, fontSize, numberOuter }）の、形 shape の marking（番号は持たない）。
+  // 番号付き丸の外の円は numberOuter、ほかの形は outer。中の円は外の円で止める。
+  function nextMarkingOf(next, shape = next.shape) {
+    const outer = shape === 'number' ? next.numberOuter : next.outer;
+    return { shape, outer, dot: Math.min(next.dot, outer), ring: Math.min(next.ring, outer), cross: next.cross, fontSize: next.fontSize };
+  }
+
+  // 大きさを変えた marking を、次に配置する値の記憶 next に戻す（形は next のまま）。番号付き丸は外の円（numberOuter）と文字サイズだけ、
+  // ほかの形は外の円・中の円・十字線だけを戻す（形ごとの外の円に合わせて変えた値だけを記憶する。Claude の判断）。
+  function foldNext(next, marking) {
+    if (marking.shape === 'number')
+      return { ...next, numberOuter: marking.outer, fontSize: marking.fontSize };
+    return { ...next, outer: marking.outer, dot: marking.dot, ring: marking.ring, cross: marking.cross };
   }
 
   // 番号を替えた marking。番号付き丸でないか、1〜9999 の整数でなければ null。
@@ -137,9 +172,11 @@
     SHAPES,
     SHAPE_LABELS,
     SIZE_FIELDS,
+    SCALED_FIELDS,
     RANGES,
     NUMBER_MAX,
     DEFAULTS,
+    NUMBER_OUTER,
     DEFAULT_LINE_WIDTH,
     DEFAULT_COLOR,
     isShape,
@@ -150,7 +187,10 @@
     sameMarking,
     withShape,
     withSize,
+    scaledTo,
     clampedSize,
+    nextMarkingOf,
+    foldNext,
     withNumber,
     sizeRowsOf,
     innerFieldOf,

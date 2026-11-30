@@ -115,7 +115,8 @@
       event.preventDefault();
       return;
     }
-    if (tool === 'shape' || tool === 'pen' || tool === 'marker')
+    // マーキングも、何も無い所からのドラッグで大きさを決めて描く（決定102 ⑦。丸と同じ）。動かさずに離せば、up で既定の大きさで配置する。
+    if (tool === 'shape' || tool === 'pen' || tool === 'marker' || tool === 'marking')
       root.SigK.annotateDraw.begin(event, page);
   }
 
@@ -167,7 +168,8 @@
       root.SigK.annotateNote?.place({ index: page.index, point: page.point });
       return;
     }
-    if (tool === 'marking') {
+    // マーキングは、書き込みを選択している間に何も無い所をクリックすると、選択の解除だけを行い、配置しない（決定102 ⑧。四角・丸と同じ）。
+    if (tool === 'marking' && annotate().getSelection().length === 0) {
       root.SigK.annotateMarking?.place({ index: page.index, point: page.point });
       return;
     }

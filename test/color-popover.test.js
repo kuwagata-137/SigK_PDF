@@ -41,19 +41,15 @@ test('▼ を押すと、見出し・テーマの色・濃淡 5 段・標準の�
   assert.deepEqual([...pop.querySelectorAll('.sub')].filter((node) => !node.hidden).map((node) => node.textContent), ['テーマの色', '標準の色']);
   const grids = [...pop.querySelectorAll('.grid')].filter((grid) => !grid.hidden);
   assert.deepEqual(grids.map((grid) => grid.querySelectorAll('.cell').length), [10, 50, 10]);
-  // 項目は［線なし］［その他の色…］［太さ ▶］［線種 ▶］（spec-7-2 確定事項B3）。
-  assert.deepEqual([...pop.querySelectorAll('.items .item')].map((item) => item.querySelector('.label').textContent), ['線なし', 'その他の色…', '太さ', '線種']);
+  // 項目は［その他の色…］［太さ ▶］［線種 ▶］（spec-7-2 確定事項B3）。［線なし］は見出し「枠線」のラジオボタン「なし」にしたので削除した（決定102 ④）。
+  assert.deepEqual([...pop.querySelectorAll('.items .item')].map((item) => item.querySelector('.label').textContent), ['その他の色…', '太さ', '線種']);
   assert.deepEqual(plain(SigK.annotationPalette.PALETTE_ROWS.flat()), [...pop.querySelectorAll('.cell')].map((cell) => cell.dataset.color));
   const on = [...pop.querySelectorAll('.cell.on')];
   assert.deepEqual(on.map((cell) => [cell.dataset.color, cell.getAttribute('aria-pressed'), SigK.tipContent.resolve(cell).name]), [['#ff0000', 'true', '#FF0000']]);
   assert.equal(document.activeElement, on[0], '今の色へフォーカスを移す');
   assert.equal(chip.classList.contains('open'), true);
   assert.equal(chip.getAttribute('aria-expanded'), 'true');
-  // 線の色の［なし］は「線なし」。塗りが無いので押せない（線と塗りを両方なしにはできない）。
-  const none = pop.querySelector('.items .none');
-  assert.deepEqual([none.textContent, none.getAttribute('aria-disabled')], ['線なし', 'true']);
-  click(shell, none);
-  assert.equal(pop.hidden, false, '押せない［なし］では閉じない');
+  assert.equal(pop.querySelector('.items .none'), null);
   // 右パネルの左端から 276px 左、行の上端の 40px 上（jsdom は寸法が 0 なので下限の 8px・90px）。
   assert.deepEqual([pop.style.left, pop.style.top], ['8px', '90px']);
   // 色を選ぶと当てて閉じ、チップへフォーカスを戻す。
@@ -122,14 +118,58 @@ test('塗りの［塗りなし］は線があるときだけ押せ、「その�
   assert.equal(SigK.annotate.fillOf('square'), '#123456');
   assert.deepEqual([...SigK.colorMemory.recent()], ['#123456'], '色の設定の画面で選んだ色は最近使用した色に足す');
   assert.equal(SigK.colorMemory.lastOf('fill'), '#123456', '塗りの直前の色になる');
-  // 線なしにすると、塗りの［塗りなし］は押せない。
-  shell.pickColor('props-color', null);
+  // 見出し「枠線」で「なし」を選ぶと、塗りの［塗りなし］は押せない（決定102 ④）。
+  const off = document.querySelector('#props-stroke-on-row input[value="off"]');
+  off.checked = true;
+  off.dispatchEvent(new shell.window.Event('change', { bubbles: true }));
   assert.equal(SigK.annotate.nextStyleOf('square').color, null);
   click(shell, document.getElementById('props-fill'));
   assert.equal(pop.querySelector('.items .none').getAttribute('aria-disabled'), 'true');
   assert.deepEqual([...pop.querySelectorAll('.grid.recent .cell')].map((cell) => cell.dataset.color), ['#123456']);
   assert.equal(pop.querySelector('.colors .cell.on'), null, 'パレットに無い色には、テーマの色・標準の色の並びで印を付けない');
   assert.deepEqual([...pop.querySelectorAll('.cell.on')].map((cell) => cell.dataset.color), ['#123456'], '最近使用した色の今の色に印を付ける');
+});
+
+// 質問 SH6 案B「塗りなしを選んだ後は、カラーバーも黒枠に中身は白にする。バケツのボタンをクリックすると、塗りつぶしなしを当てる。
+// 赤で塗りたい時は、▼ の一覧で赤を選ぶ。」
+test('［塗りなし］を選んだ後は、塗りつぶしのカラーバーを「なし」の表示にし、左側のボタンで塗りつぶしなしを当てる', async (t) => {
+  const shell = await withSquareTool(t);
+  const { document, SigK } = shell;
+  const pop = document.getElementById('color-pop');
+  const main = document.getElementById('props-fill-apply');
+  const bar = main.querySelector('.bar');
+  shell.pickColor('props-fill', '#ff0000');
+  assert.equal(bar.classList.contains('none'), false);
+  assert.equal(bar.style.background, 'rgb(255, 0, 0)');
+  click(shell, document.getElementById('props-fill'));
+  click(shell, pop.querySelector('.items .none'));
+  assert.equal(SigK.annotate.fillOf('square'), null);
+  assert.equal(SigK.colorMemory.lastOf('fill'), null);
+  assert.equal(bar.classList.contains('none'), true, 'カラーバーは黒枠に中身は白');
+  assert.equal(bar.style.background, '');
+  assert.equal(main.getAttribute('aria-label'), '塗りつぶしをなしに変更');
+  assert.equal(shell.uiCalls.some((patch) => patch.annotLastColors?.fill === null), true, 'settings.json に書く');
+  // 塗りつぶしのある四角を描き、左側のボタンをクリックすると、塗りつぶしなしを当てる。
+  shell.pickColor('props-fill', '#ffd966');
+  const node = document.querySelector('.pdf-page[data-page="1"]');
+  const px = (point) => SigK.viewer.getTextLayer(0).viewport.convertToViewportPoint(point[0], point[1]);
+  const mouse = (type, target, [x, y]) => target.dispatchEvent(new shell.window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }));
+  mouse('mousedown', node, px([100, 700]));
+  mouse('mousemove', document.body, px([200, 600]));
+  mouse('mouseup', node, px([200, 600]));
+  const id = SigK.viewer.getAnnotations().added.at(-1).id;
+  const fillOf = () => SigK.viewer.getAnnotations().added.find((entry) => entry.id === id).fill;
+  assert.equal(fillOf(), '#ffd966');
+  assert.equal(bar.classList.contains('none'), false, '色を選ぶとカラーバーはその色');
+  click(shell, document.getElementById('props-fill'));
+  click(shell, pop.querySelector('.items .none'));
+  assert.equal(fillOf(), null);
+  // 元に戻すと塗りつぶしは #ffd966 に戻り、直前の色は塗りなしのまま。左側のボタンで塗りつぶしなしを当てる。
+  SigK.pageEdit.undo();
+  assert.equal(fillOf(), '#ffd966');
+  assert.equal(bar.classList.contains('none'), true);
+  click(shell, main);
+  assert.equal(fillOf(), null, '左側のボタンで塗りつぶしなしを当てる');
 });
 
 test('テキストの色のパレットには［なし］を出さず、窓の中のキーは紙の上の操作に取られない', async (t) => {

@@ -123,11 +123,10 @@
     lineStyleOf: (kind) => nextStyle().lineStyleOf(kind),
     nextStyleOf: (kind) => nextStyle().nextStyleOf(kind),
     applyColors: (colors) => nextStyle().applyColors(colors),
-    applyFills: (fills) => nextStyle().applyFills(fills),
-    applyStrokeNone: (values) => nextStyle().applyStrokeNone(values),
-    applyLineStyles: (lineStyles) => nextStyle().applyLineStyles(lineStyles),
+    // 図形の書き込みツールごとの値（決定102 ⑨。shape-tool-memory.js）は、起動時に app.js が shapeToolMemory.apply で戻す。
     setColor: (color) => annotateColor().setColor(color),
     setStrokeNone: () => annotateColor().setStrokeNone(),
+    setStrokeOn: () => annotateColor().setStrokeOn(),
     setFill: (color) => annotateColor().setFill(color),
     setLineStyle: (lineStyle) => annotateColor().setLineStyle(lineStyle),
     // 塗りの透明度とハッチング（annotate-fill.js。spec-7-9 確定事項B2・C3）。
@@ -139,6 +138,8 @@
     setFontSize: (size) => root.SigK.annotateTextStyle?.setFontSize(size) === true,
     // 太字・斜体（spec-4b-4a 確定事項G3）。field は 'bold' か 'italic'。
     setTextFlag: (field, value) => root.SigK.annotateTextStyle?.setTextFlag(field, value) === true,
+    // フォント（版 1.5.0 の③）。id はこのパソコンで使えるフォントの id。
+    setTextFont: (id) => root.SigK.annotateTextStyle?.setTextFont(id) === true,
     // テキストの枠線の色（spec-4b-4a 確定事項G4）。null は枠線なし。
     setBorder: (color) => root.SigK.annotateTextStyle?.setBorder(color) === true,
     getTextStyle: (tool = 'text') => root.SigK.annotateTextStyle?.getNextStyle(tool) ?? { bold: false, italic: false },

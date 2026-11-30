@@ -56,7 +56,12 @@
     node.style.left = `${x - BORDER}px`;
     node.style.top = `${y - BORDER}px`;
     node.style.fontSize = `${draft.fontSize * scale}px`;
-    node.style.fontWeight = draft.bold === true ? '700' : '';
+    const fonts = root.SigK.freeTextFont;
+    node.style.fontWeight = fonts.boldOf(draft.bold, draft.font) ? '700' : '';
+    // 既定でないフォント（版 1.5.0 の③）は、shell.css の書体で描く（spec-7-11 確定事項T9）。既定は shell.css の font-family のまま。
+    node.style.fontFamily = fonts.styleFamilyOf(draft.font);
+    // 擬似太字（質問 FT3「案B」）は、字の大きさの 30 分の 1 の線を、文字の色で輪郭に描く（注釈の層・印刷・保存と同じ太さ）。
+    node.style.setProperty('-webkit-text-stroke', fonts.syntheticBoldOf(draft.bold, draft.font) ? `calc(1em * ${fonts.SYNTHETIC_BOLD_RATIO}) currentColor` : '');
     node.style.fontStyle = draft.italic === true ? 'italic' : '';
     node.style.lineHeight = String(geometry().LINE_HEIGHT);
     node.style.padding = paddingOf(layout().insetOf(draft), scale);
