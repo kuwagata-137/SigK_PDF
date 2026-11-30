@@ -804,6 +804,30 @@ html[data-transform-cursor="rotate"] #view, html[data-transform-cursor="rotate"]
   src:url('../assets/fonts/NotoSansJP-Bold.ttf') format('truetype');
   font-weight:700; font-style:normal; font-display:block;
 }
+/* 画面で描く Windows のフォント（版 1.5.0 の③。注釈の層・印刷・入力欄。spec-7-11 確定事項T9・T10）。字の形と送り幅は元のフォントのまま。
+   - ascent と descent を Noto Sans JP（free-text-geometry.js の FONT_ASCENT・FONT_DESCENT）と同じ値にする。入力欄は行の高さ 1.25 の
+     中に、フォントの ascent と descent で文字を置くので、文字の基準線が注釈の層と保存（BASELINE）にそろう。注釈の層と印刷は基準線で
+     文字を置くので、この値は効かない。
+   - 斜体の書体を持たない。斜体は擬似斜体で描き、保存（標準の書体を Tm で傾ける）と同じ形にする（メイリオには斜体の書体があり、
+     Windows の名前で描くと、漢字とかなが傾かない）。
+   local() は、フルネームと PostScript 名（worker/text-fonts.js）で探す。読み込むまでは、Windows の名前で描く
+   （renderer/free-text-font.js の familyList）。 */
+@font-face{font-family:'SigK Yu Gothic'; src:local('Yu Gothic Regular'), local('YuGothic-Regular');
+  font-weight:400; font-style:normal; font-display:swap; ascent-override:116%; descent-override:28.8%}
+@font-face{font-family:'SigK Yu Gothic'; src:local('Yu Gothic Bold'), local('YuGothic-Bold');
+  font-weight:700; font-style:normal; font-display:swap; ascent-override:116%; descent-override:28.8%}
+@font-face{font-family:'SigK Yu Mincho'; src:local('Yu Mincho Regular'), local('YuMincho-Regular');
+  font-weight:400; font-style:normal; font-display:swap; ascent-override:116%; descent-override:28.8%}
+@font-face{font-family:'SigK Yu Mincho'; src:local('Yu Mincho Demibold'), local('YuMincho-Demibold');
+  font-weight:700; font-style:normal; font-display:swap; ascent-override:116%; descent-override:28.8%}
+@font-face{font-family:'SigK Meiryo'; src:local('Meiryo');
+  font-weight:400; font-style:normal; font-display:swap; ascent-override:116%; descent-override:28.8%}
+@font-face{font-family:'SigK Meiryo'; src:local('Meiryo Bold'), local('Meiryo-Bold');
+  font-weight:700; font-style:normal; font-display:swap; ascent-override:116%; descent-override:28.8%}
+@font-face{font-family:'SigK MS Gothic'; src:local('MS Gothic'), local('MS-Gothic');
+  font-weight:400; font-style:normal; font-display:swap; ascent-override:116%; descent-override:28.8%}
+@font-face{font-family:'SigK MS Mincho'; src:local('MS Mincho'), local('MS-Mincho');
+  font-weight:400; font-style:normal; font-display:swap; ascent-override:116%; descent-override:28.8%}
 .annot-layer .free-text text{font-family:'SigK Noto Sans JP', sans-serif; white-space:pre;
   font-kerning:none; font-variant-ligatures:none; text-spacing-trim:space-all}
 /* 紙の上の入力欄。破線の枠・透明な背景・折り返し無し。位置・大きさ・向きは

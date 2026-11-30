@@ -10,7 +10,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { TEXT_FONTS, DEFAULT_FONT_ID } = require('./worker/text-fonts.js');
+const { TEXT_FONTS, DEFAULT_FONT_ID, openFace } = require('./worker/text-fonts.js');
 
 const FONTKIT_PATH = path.join(__dirname, 'vendor', 'fontkit.umd.min.js');
 
@@ -44,8 +44,8 @@ function embeddable(raw) {
 async function faceUsable(face, { fsLike, fontkit }) {
   try {
     const bytes = await fsLike.promises.readFile(face.file);
-    const font = fontkit.create(bytes, face.postscriptName ?? undefined);
-    if (font === null || font === undefined || Array.isArray(font.fonts))
+    const font = openFace(fontkit, bytes, face.postscriptName);
+    if (font === null)
       return false;
     if (face.postscriptName !== null && font.postscriptName !== face.postscriptName)
       return false;

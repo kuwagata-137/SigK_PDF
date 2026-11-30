@@ -13,6 +13,21 @@
     return root.SigK.textFonts.usableFont(fontId).family;
   }
 
+  // 描く時の font-family の並び（CSS の書き方）。Windows のフォントは、shell.css の書体（'SigK …'。spec-7-11 確定事項T9・T10）を先に、
+  // 読み込むまでの代わりに Windows の名前を書く（字の形と送り幅は同じ）。
+  function familyList(fontId) {
+    const font = root.SigK.textFonts.usableFont(fontId);
+    return font.systemFamily === null ? `"${font.family}"` : `"${font.family}", "${font.systemFamily}"`;
+  }
+
+  // 注釈の層の text の要素と、入力欄（textarea）に付ける font-family。既定のフォントと、このパソコンで使えないフォントは ''
+  // （shell.css の Noto Sans JP のまま）。
+  function styleFamilyOf(fontId) {
+    if (fontId === undefined || root.SigK.textFonts.usableFont(fontId).bundled)
+      return '';
+    return `${familyList(fontId)}, sans-serif`;
+  }
+
   // 太字の書体で描くか。太字の書体が無いフォント（MS ゴシック・MS 明朝）の太字は、標準の書体で描き、文字の線を太くする（擬似太字）。
   function boldOf(bold, fontId) {
     return bold === true && root.SigK.textFonts.hasBold(fontId);
@@ -33,7 +48,7 @@
   const state = { loaded: false, loading: null, contexts: new WeakMap(), advances: new Map() };
 
   function fontOf(px, bold = false, italic = false, fontId = undefined) {
-    return `${italic ? 'italic ' : ''}${boldOf(bold, fontId) ? '700 ' : ''}${px}px "${family(fontId)}"`;
+    return `${italic ? 'italic ' : ''}${boldOf(bold, fontId) ? '700 ' : ''}${px}px ${familyList(fontId)}`;
   }
 
   function advanceCache(fontId, bold) {
@@ -105,5 +120,5 @@
   }
 
   const SigK = (root.SigK = root.SigK || {});
-  SigK.freeTextFont = { get FAMILY() { return family(); }, ADVANCE_PX, SYNTHETIC_BOLD_RATIO, family, boldOf, syntheticBoldOf, fontOf, ensureLoaded, isLoaded, measure, advanceOf };
+  SigK.freeTextFont = { get FAMILY() { return family(); }, ADVANCE_PX, SYNTHETIC_BOLD_RATIO, family, styleFamilyOf, boldOf, syntheticBoldOf, fontOf, ensureLoaded, isLoaded, measure, advanceOf };
 })(typeof window !== 'undefined' ? window : globalThis);

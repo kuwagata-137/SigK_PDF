@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 
 const { embeddable, faceUsable, listUsableFonts, createFontCatalog, FONTKIT_PATH } = require('../font-catalog.js');
@@ -27,13 +28,21 @@ function fakeFs(files) {
   };
 }
 
-// ファイル名 → { postscriptName → fsType } の偽の fontkit。
+// 「ttc:ファイル名」「ttf:ファイル名」のバイト列 → { postscriptName → fsType } の偽の fontkit。本物の fontkit と同じく、.ttc は
+// フォントの集まり（fonts・getFont）を返し、.ttf に PostScript 名を渡すと例外を投げる（可変フォントの名前付きの形として探すため）。
 function fakeFontkit(table) {
+  const fontOf = (fonts, name) => (Object.hasOwn(fonts, name) ? { postscriptName: name, 'OS/2': { fsType: fonts[name] } } : null);
   return {
     create(bytes, postscriptName) {
-      const fonts = table[bytes.toString()];
-      const name = postscriptName ?? Object.keys(fonts)[0];
-      return Object.hasOwn(fonts, name) ? { postscriptName: name, 'OS/2': { fsType: fonts[name] } } : null;
+      const [kind, key] = bytes.toString().split(':');
+      const fonts = table[key];
+      if (kind === 'ttf') {
+        if (postscriptName !== undefined)
+          throw new Error('Variations require a font with the fvar, gvar and glyf, or CFF2 tables.');
+        return fontOf(fonts, Object.keys(fonts)[0]);
+      }
+      const collection = { fonts: Object.keys(fonts).map((name) => fontOf(fonts, name)), getFont: (name) => fontOf(fonts, name) };
+      return postscriptName === undefined ? collection : collection.getFont(postscriptName);
     },
   };
 }
@@ -52,7 +61,7 @@ test('埋め込みの決まり（fsType）: インストール可・編集可は
 });
 
 test('ファイルがあり、PostScript 名のフォントが見つかり、埋め込めるフォントだけを一覧の順で返す。太字の書体も同じように調べる', async () => {
-  const files = { 'YuGothR.ttc': Buffer.from('YuGothR'), 'YuGothB.ttc': Buffer.from('YuGothB'), 'msgothic.ttc': Buffer.from('msgothic'), 'meiryo.ttc': Buffer.from('meiryo'), 'yumin.ttf': Buffer.from('yumin') };
+  const files = { 'YuGothR.ttc': Buffer.from('ttc:YuGothR'), 'YuGothB.ttc': Buffer.from('ttc:YuGothB'), 'msgothic.ttc': Buffer.from('ttc:msgothic'), 'meiryo.ttc': Buffer.from('ttc:meiryo'), 'yumin.ttf': Buffer.from('ttf:yumin') };
   const table = {
     YuGothR: { 'YuGothic-Regular': 0x0008, 'YuGothic-UI-Regular': 0x0008 },
     YuGothB: { 'YuGothic-Bold': 0x0008 },
@@ -77,6 +86,13 @@ test('.ttc は PostScript 名でフォントを選ぶ（本物の fontkit。Noto
   assert.equal(await faceUsable(regular, { fsLike, fontkit }), true);
   assert.equal(await faceUsable(bold, { fsLike, fontkit }), true);
   assert.equal(await faceUsable(missing, { fsLike, fontkit }), false, 'PostScript 名のフォントが無い');
+});
+
+test('.ttf（1 つのフォントだけのファイル。游明朝の yumin.ttf の形）は、PostScript 名を fontkit に渡さずに開き、名前が合うかを見る（本物の fontkit）', async () => {
+  const fsLike = fakeFs({ 'yumin.ttf': fs.readFileSync(path.join(__dirname, '..', 'assets', 'fonts', 'NotoSansJP-Regular.ttf')) });
+  const regular = { ...fontById('yu-mincho').regular, postscriptName: 'NotoSansJP-Regular' };
+  assert.equal(await faceUsable(regular, { fsLike, fontkit }), true);
+  assert.equal(await faceUsable(fontById('yu-mincho').regular, { fsLike, fontkit }), false, 'PostScript 名（YuMincho-Regular）が違う');
 });
 
 test('1 回だけ調べて覚える。調べるのに失敗したら、同梱の Noto Sans JP だけにする', async () => {

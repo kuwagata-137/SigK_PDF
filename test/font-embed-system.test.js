@@ -17,14 +17,29 @@ const { notoTtc } = require('./ttc-fixture.js');
 
 const realFontkit = require(FONTKIT_PATH);
 const RENAME = { 'YuGothic-Regular': 'NotoSansJP-Regular', 'YuGothic-Bold': 'NotoSansJP-Bold', 'MS-Gothic': 'NotoSansJP-Regular' };
-const fontkit = { create: (bytes, name) => realFontkit.create(bytes, RENAME[name] ?? name) };
+// 本物の fontkit を包み、.ttc から選ぶ名前だけを読み替える（.ttf に名前を渡すと本物の fontkit は例外を投げる。その動きは変えない）。
+const fontkit = {
+  create(bytes, name) {
+    const opened = realFontkit.create(bytes, name === undefined ? undefined : RENAME[name] ?? name);
+    if (Array.isArray(opened?.fonts)) {
+      const getFont = opened.getFont.bind(opened);
+      opened.getFont = (picked) => getFont(RENAME[picked] ?? picked);
+    }
+    return opened;
+  },
+};
 const TTC = notoTtc();
+// 游明朝のファイル（yumin.ttf・yumindb.ttf。1 つのフォントだけのファイル）の代わりは、同梱の Noto Sans JP の .ttf。
+const TTF = { 'yumin.ttf': 'NotoSansJP-Regular.ttf', 'yumindb.ttf': 'NotoSansJP-Bold.ttf' };
 const reads = [];
 const fsLike = {
   readFileSync(filePath) {
-    reads.push(path.basename(filePath));
-    if (['YuGothR.ttc', 'YuGothB.ttc', 'msgothic.ttc'].includes(path.basename(filePath)))
+    const name = path.basename(filePath);
+    reads.push(name);
+    if (['YuGothR.ttc', 'YuGothB.ttc', 'msgothic.ttc'].includes(name))
       return TTC;
+    if (Object.hasOwn(TTF, name))
+      return require('node:fs').readFileSync(path.join(__dirname, '..', 'assets', 'fonts', TTF[name]));
     return require('node:fs').readFileSync(filePath);
   },
 };
@@ -49,6 +64,21 @@ test('.ttc から PostScript 名のフォントを選んで埋め、サブセッ
   assert.deepEqual(baseNames, ['AAAAAA+YuGothic-Regular', 'AAAAAA+YuGothic-Bold']);
   assert.ok(regular.measure.width('あいう', 10) > 0);
   assert.notEqual(regular.measure.width('ab', 100), bold.measure.width('ab', 100), '標準と太字で別のフォントを選んだ');
+});
+
+test('.ttf（游明朝の yumin.ttf・yumindb.ttf の形）は PostScript 名を fontkit に渡さずに開いて埋め、サブセットの名前はそのフォントの PostScript 名', async () => {
+  const doc = await PDFDocument.create();
+  const source = createFontSource({ fsLike, fontkit });
+  const regular = await embedBundledFont(doc, source, { random: () => 0, fontId: 'yu-mincho' });
+  const bold = await embedBundledFont(doc, source, { random: () => 0, fontId: 'yu-mincho', bold: true });
+  assert.equal(regular.error, undefined);
+  assert.equal(bold.error, undefined);
+  assert.deepEqual([regular.measure.name, bold.measure.name], ['SigKYM', 'SigKYMB']);
+  await regular.font.embed();
+  await bold.font.embed();
+  const baseNames = [regular.font.ref, bold.font.ref].map((ref) => doc.context.lookup(ref).get(PDFName.of('BaseFont')).decodeText());
+  assert.deepEqual(baseNames, ['AAAAAA+YuMincho-Regular', 'AAAAAA+YuMincho-Demibold']);
+  assert.ok(regular.measure.width('あいう', 10) > 0);
 });
 
 test('太字の書体が無いフォントの太字は読めない（呼ぶ側は標準の書体を使う。worker/text-fonts.js の faceOfEntry）。知らないフォントも読めない', async () => {

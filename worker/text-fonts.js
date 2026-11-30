@@ -11,8 +11,9 @@
 //   id            … フォントの識別子（画面の側と同じ）
 //   daName        … /DA に書くフォント名。自分で付けたテキストの印で、読み戻しはこの名前で見分ける（spec-4-2 確定事項13）。
 //                   標準の書体の resourceName と同じ
-//   regular・bold … 標準と太字の書体。file はフォントのファイル、postscriptName は .ttc（複数のフォントを 1 つにしたファイル）から
-//                   選ぶ名前（.ttf は null）、baseName はサブセットの名前（BaseFont）の後ろ、resourceName は外観の Resources で使う名前
+//   regular・bold … 標準と太字の書体。file はフォントのファイル、postscriptName はフォントの PostScript 名（.ttc〔複数のフォントを
+//                   1 つにしたファイル〕から選ぶ名前。.ttf では、一覧〔font-catalog.js〕がファイルの中の名前と合うかを確かめる。同梱の
+//                   Noto Sans JP は null）、baseName はサブセットの名前（BaseFont）の後ろ、resourceName は外観の Resources で使う名前
 //                   （spec-4b-4a 確定事項I4）。太字の書体が無いフォントは bold が null（質問 FT3）
 //   dsFamily      … /DS（既定の書式）に書くフォント名（ほかのアプリが外観を作り直す時に使う。worker/default-style.js）
 
@@ -70,6 +71,18 @@ function fontOfEntry(entry) {
   return entry?.font === undefined ? defaultFont() : fontById(entry.font);
 }
 
+// フォントのファイルを fontkit で開き、書体 1 つを返す（無ければ null）。一覧（font-catalog.js）と保存（font-embed.js）が使う。
+// .ttc は PostScript 名で選ぶ。.ttf（游明朝の yumin.ttf など）は名前を渡さずに開く（fontkit は .ttf に名前を渡されると、可変フォントの
+// 名前付きの形として探して例外を投げるため。版 1.5.0 の起動確認で、游明朝が一覧に表示されなかった原因）。
+function openFace(fontkit, bytes, postscriptName = null) {
+  const opened = fontkit.create(bytes);
+  if (opened === null || opened === undefined)
+    return null;
+  if (!Array.isArray(opened.fonts))
+    return opened;
+  return postscriptName === null ? null : opened.getFont(postscriptName) ?? null;
+}
+
 // 擬似太字の線の太さ（字の大きさに掛ける）。文字の輪郭に、この太さの線を追加して太く見せる（質問 FT3「案B 擬似太字」。
 // 質問の図の見本と、spec-4b-4a 事前調査 B の検体と同じ 30 分の 1。画面の側は renderer/free-text-font.js の SYNTHETIC_BOLD_RATIO）。
 const SYNTHETIC_BOLD_RATIO = 1 / 30;
@@ -84,4 +97,4 @@ function faceOfEntry(entry) {
   return font.bold !== null ? { font, bold: true, synthetic: false, face: font.bold } : { font, bold: false, synthetic: true, face: font.regular };
 }
 
-module.exports = { DEFAULT_FONT_ID, SYSTEM_FONT_DIR, SYNTHETIC_BOLD_RATIO, TEXT_FONTS, fontById, defaultFont, fontOfEntry, faceOfEntry };
+module.exports = { DEFAULT_FONT_ID, SYSTEM_FONT_DIR, SYNTHETIC_BOLD_RATIO, TEXT_FONTS, fontById, defaultFont, fontOfEntry, faceOfEntry, openFace };
