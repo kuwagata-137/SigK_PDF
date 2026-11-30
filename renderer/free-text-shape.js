@@ -87,7 +87,7 @@
     if (font().boldOf(entry.bold, entry.font))
       group.setAttribute('font-weight', '700');
     // 既定でないフォント（版 1.5.0 の③）。shell.css は text の要素に font-family を指定しているので、text の要素ごとに style で指定する。
-    const family = entry.font === undefined ? null : `"${font().family(entry.font)}", sans-serif`;
+    const family = font().styleFamilyOf(entry.font);
     // 擬似太字（質問 FT3「案B」）は、文字の色で、字の大きさの 30 分の 1 の線を輪郭に描く（保存の 2 Tr と同じ。線の角は PDF の既定と同じ尖り）。
     const strokeWidth = font().syntheticBoldOf(entry.bold, entry.font) ? fmt(entry.fontSize * scale * font().SYNTHETIC_BOLD_RATIO) : null;
     if (entry.italic === true)
@@ -100,7 +100,7 @@
       text.setAttribute('y', fmt(y));
       text.setAttribute('font-size', fmt(entry.fontSize * scale));
       text.setAttribute('xml:space', 'preserve');
-      if (family !== null)
+      if (family !== '')
         text.style.fontFamily = family;
       if (strokeWidth !== null) {
         text.setAttribute('stroke', entry.color);

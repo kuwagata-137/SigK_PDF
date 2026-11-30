@@ -9,16 +9,17 @@
   //
   //   id       … フォントの識別子（保存の側と同じ）
   //   label    … 画面に表示する名前（プロパティパネルの「フォント」の一覧）
-  //   family   … 画面で描く時の font-family
+  //   family   … 画面で描く時の font-family。Windows のフォントは、shell.css の @font-face で定めた書体（'SigK ' ＋ Windows の名前）で、
+  //              斜体の書体を持たず（斜体は擬似斜体。保存の Tm と同じ形）、ascent と descent を Noto Sans JP と同じ値にする
+  //              （入力欄の文字の上下の位置を、確定した後とそろえる）。spec-7-11 確定事項T9・T10
+  //   systemFamily … Windows のフォントの名前。shell.css の書体を読み込むまで、代わりにこの名前で描く。同梱のフォントは null
   //   daName   … /DA に書くフォント名（自分で付けたテキストの印。spec-4-2 確定事項13）
   //   bundled  … SigK PDF に同梱するか
-  //   editorFamily … 入力欄（textarea）で描く時の font-family。Windows のフォントは、ascent と descent を Noto Sans JP と同じ値にした
-  //                  入力欄用の書体（shell.css の @font-face）で、文字の上下の位置を確定した後とそろえる（spec-7-11 確定事項T9）。
-  //                  同梱のフォントは null（入力欄も同じ書体）
 
   const DEFAULT_FONT_ID = 'noto-sans-jp';
 
-  const font = (id, label, family, daName, bundled = false) => Object.freeze({ id, label, family, daName, bundled, editorFamily: bundled ? null : `SigK Editor ${family}` });
+  const font = (id, label, name, daName, bundled = false) =>
+    Object.freeze({ id, label, family: bundled ? name : `SigK ${name}`, systemFamily: bundled ? null : name, daName, bundled });
   const TEXT_FONTS = Object.freeze([
     font('noto-sans-jp', 'Noto Sans JP', 'SigK Noto Sans JP', 'SigKJP', true),
     font('yu-gothic', '游ゴシック', 'Yu Gothic', 'SigKYG'),

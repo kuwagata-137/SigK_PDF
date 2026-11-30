@@ -43,7 +43,7 @@ test('同梱のフォントのファイルがあり、画面の側の名前（fo
     assert.match(css, new RegExp(`@font-face\\{\\s*font-family:'${font.family}'`), font.family);
 });
 
-test('入力欄で使う Windows のフォントの書体が shell.css にあり、ascent と descent を Noto Sans JP と同じ値にする（入力欄の文字の上下の位置を、確定した後とそろえる。spec-7-11 確定事項T9）', () => {
+test('画面で描く Windows のフォントの書体が shell.css にあり、ascent と descent を Noto Sans JP と同じ値にし、斜体の書体を持たない（入力欄の文字の上下の位置と、斜体の形を、保存とそろえる。spec-7-11 確定事項T9・T10）', () => {
   const css = fs.readFileSync(path.join(ROOT, 'renderer', 'shell.css'), 'utf8');
   require('../renderer/free-text-geometry.js');
   const { FONT_ASCENT, FONT_DESCENT } = globalThis.SigK.freeTextGeometry;
@@ -51,18 +51,20 @@ test('入力欄で使う Windows のフォントの書体が shell.css にあり
   const faceOf = (family, weight) => faces.find((body) => body.includes(`font-family:'${family}'`) && body.includes(`font-weight:${weight}`));
   for (const font of screen.TEXT_FONTS) {
     if (font.bundled) {
-      assert.equal(font.editorFamily, null, '同梱のフォントは入力欄も同じ書体');
+      assert.equal(font.systemFamily, null, '同梱のフォントは Windows の名前を持たない');
       continue;
     }
-    assert.equal(font.editorFamily, `SigK Editor ${font.family}`);
+    assert.equal(font.family, `SigK ${font.systemFamily}`);
+    assert.equal(font.systemFamily, saving.fontById(font.id).dsFamily, 'Windows のフォントの名前は /DS に書く名前と同じ');
     const saved = saving.fontById(font.id);
+    assert.equal(faces.some((body) => body.includes(`font-family:'${font.family}'`) && /font-style:italic/.test(body)), false, `${font.id} は斜体の書体を持たない（斜体は擬似斜体で描く）`);
     for (const [weight, face] of [[400, saved.regular], [700, saved.bold]]) {
-      const body = faceOf(font.editorFamily, weight);
+      const body = faceOf(font.family, weight);
       if (face === null) {
         assert.equal(body, undefined, `${font.id} は太字の書体が無いので、太字の @font-face を持たない`);
         continue;
       }
-      assert.ok(body, `${font.editorFamily} ${weight}`);
+      assert.ok(body, `${font.family} ${weight}`);
       assert.ok(body.includes(`local('${face.postscriptName}')`), `${font.id} ${weight} は PostScript 名 ${face.postscriptName} で探す`);
       assert.ok(body.includes(`ascent-override:${Math.round(FONT_ASCENT * 1000) / 10}%`), `${font.id} ${weight} の ascent`);
       assert.ok(body.includes(`descent-override:${Math.round(FONT_DESCENT * 1000) / 10}%`), `${font.id} ${weight} の descent`);
@@ -83,7 +85,7 @@ test('使えるフォントの控え: 初めは同梱の Noto Sans JP だけ。�
   assert.equal(screen.usableFont('yu-gothic').id, 'noto-sans-jp');
   screen.setAvailable([{ id: 'noto-sans-jp', bold: true }, { id: 'ms-gothic', bold: false }, { id: 'yu-gothic', bold: true }, { id: 'none', bold: true }]);
   assert.deepEqual(screen.availableFonts().map((font) => font.id), ['noto-sans-jp', 'yu-gothic', 'ms-gothic'], '並びは一覧の順');
-  assert.equal(screen.usableFont('yu-gothic').family, 'Yu Gothic');
+  assert.equal(screen.usableFont('yu-gothic').family, 'SigK Yu Gothic');
   assert.equal(screen.usableFont(undefined).id, 'noto-sans-jp');
   assert.deepEqual([screen.hasBold('yu-gothic'), screen.hasBold('ms-gothic'), screen.hasBold('meiryo')], [true, false, true], 'メイリオは使えないので Noto Sans JP の太字');
   screen.setAvailable([]);

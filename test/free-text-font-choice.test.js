@@ -56,8 +56,8 @@ test('保存へ渡す欄: このパソコンで使えないフォント（ほか
 test('画面の描き方: フォントの font-family で描き、太字の書体が無いフォントの太字は標準の書体の擬似太字（質問 FT3「案B」）。使えないフォントは Noto Sans JP', async (t) => {
   const { SigK } = await withFonts(t);
   const font = SigK.freeTextFont;
-  assert.equal(font.fontOf(12, true, false, 'yu-gothic'), '700 12px "Yu Gothic"');
-  assert.equal(font.fontOf(12, true, false, 'ms-gothic'), '12px "MS Gothic"');
+  assert.equal(font.fontOf(12, true, false, 'yu-gothic'), '700 12px "SigK Yu Gothic", "Yu Gothic"');
+  assert.equal(font.fontOf(12, true, false, 'ms-gothic'), '12px "SigK MS Gothic", "MS Gothic"');
   assert.equal(font.fontOf(12, false, true, 'meiryo'), 'italic 12px "SigK Noto Sans JP"');
   assert.equal(font.fontOf(12, true), '700 12px "SigK Noto Sans JP"');
   assert.deepEqual([font.syntheticBoldOf(true, 'ms-gothic'), font.syntheticBoldOf(true, 'yu-gothic'), font.syntheticBoldOf(false, 'ms-gothic')], [true, false, false]);
@@ -68,7 +68,7 @@ test('画面の描き方: 注釈の層の文字は、既定でないフォント
   const { SigK, document } = await withFonts(t);
   const group = (entry) => [...SigK.freeTextShape.svgOf(document, entry, VIEWPORT).querySelectorAll('g.free-text')].at(-1)
     ?? SigK.freeTextShape.svgOf(document, entry, VIEWPORT);
-  assert.equal(group(textEntry({ font: 'yu-gothic' })).querySelector('text').style.fontFamily, '"Yu Gothic", sans-serif');
+  assert.equal(group(textEntry({ font: 'yu-gothic' })).querySelector('text').style.fontFamily, '"SigK Yu Gothic", "Yu Gothic", sans-serif');
   assert.equal(group(textEntry()).querySelector('text').style.fontFamily, '');
   const ms = group(textEntry({ font: 'ms-gothic', bold: true }));
   assert.equal(ms.getAttribute('font-weight'), null, '擬似太字は font-weight を付けない（字の送り幅を標準の書体のままにする）');
