@@ -62,43 +62,57 @@
 
   // 当てた欄の値を、当てた書き込みの種類ごとに「次に付ける値」としても覚える（確定事項I4。1 件のときと同じ決まり）。
   // テキストの書式（文字の大きさ・太字・斜体・塗り・枠線・枠線の太さ）は annotate-text-style.js が覚える（spec-4b-4a 確定事項H）。
+  // 図形の値は、当てた書き込みの種類（四角・丸など）ごとに覚える（決定102 ⑨・質問 SH7 案B。shape-tool-memory.js）。
   function rememberNext(field, value, kinds) {
     const next = root.SigK.annotateNextStyle;
     const style = root.SigK.shapeStyle;
-    const boxed = kinds.some((kind) => style.isFillableKind(kind));
+    const boxed = kinds.filter((kind) => style.isFillableKind(kind));
     if (field !== 'color' && field !== 'opacity') {
       for (const tool of ['text', 'callout'].filter((each) => kinds.includes(each)))
         root.SigK.annotateTextStyle.rememberFor(field, value, tool);
     }
     if (field === 'color') {
       kinds.forEach((kind) => next.rememberColor(kind, value));
-      if (boxed)
-        next.rememberShape('strokeNone', false);
-    } else if (field === 'strokeNone') {
-      next.rememberShape('strokeNone', true);
-    } else if (field === 'fill' && boxed) {
-      next.rememberShape('fills', value);
+      boxed.forEach((kind) => next.rememberShape('strokeNone', false, kind));
+    } else if (field === 'strokeNone' || field === 'strokeOn') {
+      // 枠線「あり」（strokeOn。決定102 ④）は線なしを外す。
+      boxed.forEach((kind) => next.rememberShape('strokeNone', field === 'strokeNone', kind));
+    } else if (field === 'fill') {
+      boxed.forEach((kind) => next.rememberShape('fills', value, kind));
       if (value === null)
-        next.rememberShape('strokeNone', false);
-    } else if (field === 'lineStyle' && kinds.some((kind) => style.lineStylesOf(kind).length > 1)) {
-      next.rememberShape('lineStyles', value);
-    } else if (field === 'lineWidth' && kinds.some((kind) => kind === 'marker' || root.SigK.annotationEntry.isDrawnKind(kind))) {
-      // マーカーの太さは別に覚える（spec-4b-5b 確定事項4）。
-      if (kinds.includes('marker'))
-        root.SigK.annotateShape.rememberLineWidth(value, 'marker');
-      // マーキングの太さも別に記憶する（spec-7-9 確定事項F5）。
-      if (kinds.includes('marking'))
-        root.SigK.annotateShape.rememberLineWidth(value, 'marking');
-      if (kinds.some((kind) => kind !== 'marking' && root.SigK.annotationEntry.isDrawnKind(kind)))
-        root.SigK.annotateShape.rememberLineWidth(value);
+        boxed.forEach((kind) => next.rememberShape('strokeNone', false, kind));
+    } else if (field === 'lineStyle') {
+      kinds.filter((kind) => style.lineStylesOf(kind).length > 1).forEach((kind) => next.rememberShape('lineStyles', value, kind));
+    } else if (field === 'lineWidth') {
+      rememberLineWidths(value, kinds);
     } else if (field === 'opacity') {
       kinds.forEach((kind) => root.SigK.annotateOpacity.rememberOpacity(kind, value));
-    } else if (field === 'fillOpacity' && boxed) {
+    } else if (field === 'fillOpacity') {
       // 塗りの透明度とハッチング（spec-7-9 確定事項B2・C3）。
-      root.SigK.annotateFill.rememberFillOpacity(value);
-    } else if (field === 'hatch' && boxed) {
-      root.SigK.annotateFill.rememberHatch(value);
+      boxed.forEach((kind) => root.SigK.annotateFill.rememberFillOpacity(value, kind));
+    } else if (field === 'hatch') {
+      boxed.forEach((kind) => root.SigK.annotateFill.rememberHatch(value, kind));
     }
+  }
+
+  // 線の太さ。マーカー（spec-4b-5b 確定事項4）・マーキング（spec-7-9 確定事項F5）・図形の種類ごと（決定102 ⑨）・ペンを別に覚える。
+  function rememberLineWidths(value, kinds) {
+    const shape = root.SigK.annotateShape;
+    for (const kind of kinds.filter((each) => each === 'marker' || root.SigK.annotationEntry.isDrawnKind(each)))
+      shape.rememberLineWidth(value, kind);
+  }
+
+  // 枠線のあり・なし（決定102 ④）を、続けて変えた時に畳む欄の名前。
+  const GESTURE_OF = Object.freeze({ strokeNone: 'color', strokeOn: 'color', borderOn: 'border' });
+
+  // 「なし」にした書き込みの元の線の色（テキスト・吹き出しは枠線の色）を、なしにした後の鍵で記憶する（質問 SH5 案A・SH8 案B。
+  // stroke-color-memo.js）。
+  function rememberStrokeColors(field, value, targets, renamed) {
+    const memo = root.SigK.strokeColorMemo;
+    const colorOf = field === 'strokeNone' ? (entry) => entry.color : (entry) => entry.borderColor;
+    if (memo === undefined || (field !== 'strokeNone' && !(field === 'border' && value === null)))
+      return;
+    targets.forEach((entry) => memo.remember(renamed.get(memo.keyOf(entry)) ?? memo.keyOf(entry), colorOf(entry) ?? null));
   }
 
   // 見た目の欄を、選んでいる書き込みのうちその欄を持てるもの全部に当てて 1 世代（確定事項I2）。持てるものが無ければ false。
@@ -116,8 +130,10 @@
     const { annots, keys: renamed } = root.SigK.annotationBulk.updateEach(before, view.getImported(), keys, (entry) => patch.patchFor(field, value, entry));
     if (annots !== before) {
       const after = keys.map((key) => renamed.get(key) ?? key);
-      // 線なしは線の色の行で選ぶので、線の色と同じ欄として続けた変更に畳む（確定事項J1）。
-      const gesture = field === 'strokeNone' ? 'color' : root.SigK.annotateFill?.gestureOf(field, value) ?? field;
+      rememberStrokeColors(field, value, targets, renamed);
+      // 線なしと枠線「あり」（見出し「枠線」のラジオボタン。決定102 ④）は、線の色と同じ欄として続けた変更に畳む（確定事項J1）。
+      // テキスト・吹き出しの枠線「あり」は、枠線の色と同じ欄として畳む（質問 SH8 案B）。
+      const gesture = GESTURE_OF[field] ?? root.SigK.annotateFill?.gestureOf(field, value) ?? field;
       root.SigK.pageEdit.commitAnnots(annots, { annot: { before: selection().annotKeys(keys), after: selection().annotKeys(after) }, gesture });
       annotate().selectKeys(after);
     }

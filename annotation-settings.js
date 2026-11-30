@@ -13,11 +13,13 @@ const { fillDefaults, pickFillSettings, mergeFillSettings } = require('./annotat
 // 四角・丸・×印の「縦横比を固定」（spec-7-9 確定事項D3）。
 const { ratioDefaults, pickRatioSettings, mergeRatioSettings } = require('./annotation-ratio-settings.js');
 // マーキングの次に配置する値（spec-7-9 確定事項F5）。
-const { markingDefaults, pickMarkingSettings, mergeMarkingSettings } = require('./marking-settings.js');
+const { markingDefaults, migrateMarking, pickMarkingSettings, mergeMarkingSettings } = require('./marking-settings.js');
+// 図形の書き込みツールごとの、次に追加する書き込みの値（決定102 ⑨・質問 SH7 案B）。
+const { shapeStyleDefaults, pickShapeStyleSettings, mergeShapeStyleSettings } = require('./shape-style-settings.js');
 
 // 色の移し替えを済ませた設定に書く印。1 が候補の色の移し替え（確定事項15）、2 が図形の既定の色の移し替え
-// （#c00000 → #ff0000。2026-10-14 のユーザーの指示）。
-const ANNOT_PALETTE_VERSION = 2;
+// （#c00000 → #ff0000。2026-10-14 のユーザーの指示）、3 が版 1.5.0 の移し替え（マーキングの既定。決定102 ⑥。marking-settings.js）。
+const ANNOT_PALETTE_VERSION = 3;
 
 // 種類ごとに最後に使った色・図形の塗り（null は塗りなし）・図形の線なし・図形の線種・テキストの文字の大きさ（pt）・図形とペンの線の太さ（pt）・マーカーの太さ（pt。
 // spec-4b-5b 確定事項3）・「図形」の道具の種類・道具ごとの不透明度・ノートの作成者（空ならメインが OS のユーザー名で埋める）・モザイクの粗さ（pt。spec-4b-6b 確定事項14）。
@@ -29,6 +31,7 @@ const ANNOT_DEFAULTS = {
   ...fillDefaults(),
   ...ratioDefaults(),
   ...markingDefaults(),
+  ...shapeStyleDefaults(),
   ...textDefaults(),
   annotLineWidth: 2,
   annotMarkerWidth: 12,
@@ -175,12 +178,25 @@ function pickAnnotRecentColors(raw, fallback) {
   return [...new Set(source.map(normalizeHex).filter((color) => color !== null))].slice(0, ANNOT_RECENT_MAX);
 }
 
-// 直前の色。役割ごとに #rrggbb なら受け取り、一括は組の番号（0〜20 の整数）。無ければ fallback の値、それも無ければ既定。
+// 直前の色に塗りなし（null）を受け取る役割（塗りつぶしのカラーバーを「なし」にする。決定102 ⑤・質問 SH6 案B）。
+const ANNOT_LAST_NONE_ROLES = ['fill'];
+
+function pickAnnotLastColor(role, source, fallback) {
+  for (const value of [source[role], fallback?.[role]]) {
+    if (value === null && ANNOT_LAST_NONE_ROLES.includes(role))
+      return null;
+    if (normalizeHex(value) !== null)
+      return normalizeHex(value);
+  }
+  return ANNOT_DEFAULTS.annotLastColors[role];
+}
+
+// 直前の色。役割ごとに #rrggbb（塗りは null も）なら受け取り、一括は組の番号（0〜20 の整数）。無ければ fallback の値、それも無ければ既定。
 function pickAnnotLastColors(raw, fallback) {
   const source = objectOf(raw);
   const picked = {};
   for (const role of ANNOT_LAST_COLOR_ROLES)
-    picked[role] = normalizeHex(source[role]) ?? normalizeHex(fallback?.[role]) ?? ANNOT_DEFAULTS.annotLastColors[role];
+    picked[role] = pickAnnotLastColor(role, source, fallback);
   const isStyle = (value) => Number.isInteger(value) && value >= 0 && value < ANNOT_STYLE_SET_COUNT;
   picked.style = [source.style, fallback?.style].find(isStyle) ?? ANNOT_DEFAULTS.annotLastColors.style;
   return picked;
@@ -199,14 +215,14 @@ function pickAnnotSettings(source) {
   const raw = objectOf(source);
   const colors = migrateColors(raw.annotColors, raw.annotPaletteVersion);
   const annotFills = pickAnnotFills(raw.annotFills, ANNOT_DEFAULTS.annotFills);
-  return {
+  const picked = {
     annotColors: pickAnnotColors(colors, ANNOT_DEFAULTS.annotColors),
     annotFills,
     annotStrokeNone: pickAnnotStrokeNone(raw.annotStrokeNone, ANNOT_DEFAULTS.annotStrokeNone, annotFills),
     annotLineStyles: pickAnnotLineStyles(raw.annotLineStyles, ANNOT_DEFAULTS.annotLineStyles),
     ...pickFillSettings(raw, ANNOT_DEFAULTS),
     ...pickRatioSettings(raw, ANNOT_DEFAULTS),
-    ...pickMarkingSettings(raw, ANNOT_DEFAULTS),
+    ...pickMarkingSettings({ annotMarking: migrateMarking(raw.annotMarking, raw.annotPaletteVersion) }, ANNOT_DEFAULTS),
     ...pickTextSettings(raw, ANNOT_DEFAULTS),
     annotLineWidth: pickAnnotLineWidth(raw.annotLineWidth, ANNOT_DEFAULTS.annotLineWidth),
     annotMarkerWidth: pickAnnotLineWidth(raw.annotMarkerWidth, ANNOT_DEFAULTS.annotMarkerWidth, ANNOT_DEFAULTS.annotMarkerWidth),
@@ -218,6 +234,10 @@ function pickAnnotSettings(source) {
     annotLastColors: pickAnnotLastColors(raw.annotLastColors, ANNOT_DEFAULTS.annotLastColors),
     annotPaletteVersion: ANNOT_PALETTE_VERSION,
   };
+  // 図形の書き込みツールごとの値。種類の値が無い欄は、上で受け取った共有の値を転記する（版 1.5.0 の移し替え。決定102 ⑨）。
+  // キーの並びは ANNOT_DEFAULTS と同じにする（settings.json に書く並び）。
+  const all = { ...picked, ...pickShapeStyleSettings(raw, picked) };
+  return Object.fromEntries(Object.keys(ANNOT_DEFAULTS).map((key) => [key, all[key]]));
 }
 
 // 部分更新の注釈のキー。色・塗り・線なし・線種・不透明度は種類（道具）ごとに重ねる。{ annotColors: { highlight } } を
@@ -234,6 +254,7 @@ function mergeAnnotUi(current, next) {
     ...mergeFillSettings(current, next),
     ...mergeRatioSettings(current, next),
     ...mergeMarkingSettings(current, next),
+    ...mergeShapeStyleSettings(current, next),
     ...pickTextSettings({ ...next, annotTextStyle: merged('annotTextStyle'), annotCalloutStyle: merged('annotCalloutStyle') }, current),
     annotLineWidth: pickAnnotLineWidth(next.annotLineWidth, current.annotLineWidth),
     annotMarkerWidth: pickAnnotLineWidth(next.annotMarkerWidth, current.annotMarkerWidth, ANNOT_DEFAULTS.annotMarkerWidth),

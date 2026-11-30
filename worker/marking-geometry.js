@@ -12,6 +12,8 @@ const WIDTH_RATIO = 0.12;
 const CELL = 0.6;
 const GAP = 0.2;
 const ARC_STEP = 15;
+// 番号と外の円の線の間の余白（文字サイズに対する比。決定102 ⑥・質問 MK5 案B）。
+const MARGIN_RATIO = 0.1;
 
 function round(value) {
   return Math.round(value * 100) / 100;
@@ -51,6 +53,13 @@ function glyphBoxOf(number, fontSize) {
   const width = height * WIDTH_RATIO;
   const text = height * (digits * CELL + (digits - 1) * GAP);
   return { width: text + width, height: height + width, lineWidth: width, textWidth: text, glyphHeight: height };
+}
+
+// 外の円の線の内側の直径 inner に番号が収まる文字サイズ（収まらなければ縮める。決定102 ⑥・質問 MK4）。0.01 pt 単位で切り捨てる。
+function fittedFontSize(number, fontSize, inner) {
+  const unit = glyphBoxOf(number, 1);
+  const limit = Math.max(0, inner) / (Math.hypot(unit.width, unit.height) + 2 * MARGIN_RATIO);
+  return Math.min(fontSize, Math.floor(limit * 100) / 100);
 }
 
 function numberStrokes(number, fontSize, center) {
@@ -113,8 +122,12 @@ function partsOf(entry) {
     return [outer, circlePart(center, marking.ring, lineWidth)];
   if (marking.shape === 'crosshair')
     return [outer, ...crossParts(center, marking.cross, outer.width)];
-  const { strokes, lineWidth: width } = numberStrokes(marking.number, marking.fontSize, center);
+  // 番号は、外の円の線の内側に収まる大きさで描く（文字サイズの値は変えない）。
+  const size = fittedFontSize(marking.number, marking.fontSize, marking.outer - 2 * outer.width);
+  if (size <= 0)
+    return [outer];
+  const { strokes, lineWidth: width } = numberStrokes(marking.number, size, center);
   return [outer, ...strokes.map((points) => ({ type: 'polyline', points, width, closed: false }))];
 }
 
-module.exports = { SQRT3_HALF, GLYPHS, glyphBoxOf, numberStrokes, centerOf, partsOf };
+module.exports = { SQRT3_HALF, GLYPHS, glyphBoxOf, fittedFontSize, numberStrokes, centerOf, partsOf };

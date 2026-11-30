@@ -609,6 +609,8 @@ body{
         <!-- 見出し「枠線」と「塗り」（spec-7-9 確定事項B1）。四角・丸・閉じた多角形とその書き込みツールの時だけ表示し、塗りつぶしの行を塗りの見出しの下へ移す。
              出し入れは annotation-fill-rows.js。 -->
         <div class="prop-head" id="props-stroke-head" hidden>枠線</div>
+        <!-- 枠線のあり・なし（決定102 ④）。見出し「枠線」の最初の行。中身は annotation-stroke-row.js。 -->
+        <div class="prop" id="props-stroke-on-row" hidden><div class="stroke-choice" role="radiogroup" aria-label="枠線"><label class="print-choice"><input type="radio" class="props-field" name="props-stroke-on" value="on">あり</label><label class="print-choice"><input type="radio" class="props-field" name="props-stroke-on" value="off">なし</label></div></div>
         <div class="prop" id="props-color-row" hidden><span class="k" id="props-color-label">色</span>
           <div class="chip-row"><span class="split"><button type="button" class="split-main" id="props-color-apply"><span class="ico" aria-hidden="true"></span><span class="bar"></span></button><button type="button" class="chip split-drop" id="props-color" aria-haspopup="dialog" aria-expanded="false"><span class="caret" aria-hidden="true">▼</span></button></span><span class="cur"><span class="cur-k">現在の色</span><span class="sw"></span><span class="name" id="props-color-name"></span></span></div></div>
         <!-- フォント（版 1.5.0 の③。質問 FT1「案B」。「文字の色」の下）。選択肢はこのパソコンで使えるフォント。中身は annotation-text-rows.js。 -->
@@ -623,8 +625,10 @@ body{
         <div class="prop" id="props-fill-row" hidden><span class="k">塗りつぶし</span>
           <div class="chip-row"><span class="split"><button type="button" class="split-main" id="props-fill-apply"><span class="ico" aria-hidden="true"></span><span class="bar"></span></button><button type="button" class="chip split-drop" id="props-fill" aria-haspopup="dialog" aria-expanded="false"><span class="caret" aria-hidden="true">▼</span></button></span><span class="cur"><span class="cur-k">現在の色</span><span class="sw"></span><span class="name" id="props-fill-name"></span></span></div></div>
         <div class="prop" id="props-style-row" hidden><span class="k">線種</span><div class="props-kinds" id="props-style" role="group" aria-label="線種"></div></div>
-        <!-- テキストの枠線（spec-4b-4a 確定事項G4）。色のチップと同じ作りで、パレットに［枠線なし］がある。太さは下の太さの行（枠線の太さ）。 -->
+        <!-- テキストの枠線（spec-4b-4a 確定事項G4）。色のチップと同じ作り。枠線なしはラジオボタン「なし」で選ぶ（決定102 ④・質問 SH8 案B）。太さは下の太さの行（枠線の太さ）。 -->
         <div class="prop" id="props-border-row" hidden><span class="k" id="props-border-label">枠線</span>
+          <!-- テキスト・吹き出しの枠線のあり・なし（決定102 ④・質問 SH8 案B）。中身は annotation-stroke-row.js。 -->
+          <div class="stroke-choice" id="props-border-on" role="radiogroup" aria-label="枠線"><label class="print-choice"><input type="radio" class="props-field" name="props-border-on" value="on">あり</label><label class="print-choice"><input type="radio" class="props-field" name="props-border-on" value="off">なし</label></div>
           <div class="chip-row"><span class="split"><button type="button" class="split-main" id="props-border-apply"><span class="ico" aria-hidden="true"></span><span class="bar"></span></button><button type="button" class="chip split-drop" id="props-border" aria-haspopup="dialog" aria-expanded="false"><span class="caret" aria-hidden="true">▼</span></button></span><span class="cur"><span class="cur-k">現在の色</span><span class="sw"></span><span class="name" id="props-border-name"></span></span></div></div>
         <!-- .props-field の中のキーは欄のもの（viewer-keys.js が素通しする。Esc だけは escape-order.js が field-escape.js を通して受ける）。 -->
         <div class="prop" id="props-width-row" hidden><span class="k" id="props-width-label">線の太さ</span>
@@ -1495,12 +1499,15 @@ body{
 <script src="renderer/annotate-line-anchor.js"></script>
 <script src="renderer/annotate-placing.js"></script>
 <script src="renderer/annotate-opacity.js"></script>
+<script src="renderer/shape-tool-memory.js"></script>
 <script src="renderer/annotate-next-style.js"></script>
+<script src="renderer/stroke-color-memo.js"></script>
 <script src="renderer/annotate-color.js"></script>
 <script src="renderer/annotate-fill.js"></script>
 <script src="renderer/annotate-preview.js"></script>
 <script src="renderer/annotate-note.js"></script>
 <script src="renderer/annotate-marking.js"></script>
+<script src="renderer/marking-draft.js"></script>
 <script src="renderer/marking-handles.js"></script>
 <script src="renderer/marking-props.js"></script>
 <script src="renderer/shape-resize.js"></script>
@@ -1535,6 +1542,7 @@ body{
 <script src="renderer/annotate-style-set.js"></script>
 <script src="renderer/annotation-chip-rows.js"></script>
 <script src="renderer/annotation-fill-rows.js"></script>
+<script src="renderer/annotation-stroke-row.js"></script>
 <script src="renderer/annotation-style-rows.js"></script>
 <script src="renderer/annotation-hints.js"></script>
 <script src="renderer/annotation-size-row.js"></script>

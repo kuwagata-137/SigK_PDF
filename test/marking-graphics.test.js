@@ -92,6 +92,34 @@ test('番号付き丸は外の円の中に番号を線で描く。番号の桁�
     assert.ok(SigK.markingGlyphs.GLYPHS[digit].length >= 1);
 });
 
+// 番号の線のうち、外の円の中心からいちばん遠い所（線の太さの半分を含む）。
+function numberReach(entry) {
+  const [cx, cy] = geometry.centerOf(entry.rect);
+  const lines = geometry.partsOf(entry).filter((part) => part.type === 'polyline');
+  return Math.max(0, ...lines.flatMap((line) => line.points.map(([x, y]) => Math.hypot(x - cx, y - cy) + line.width / 2)));
+}
+
+test('番号が外の円の線の内側（余白 0.1 倍を引いた所）に収まらない時は、文字サイズの値は変えずに、番号を縮めて描く（決定102 ⑥・質問 MK4・MK5）', () => {
+  const inside = (entry) => entry.marking.outer / 2 - Math.min(entry.lineWidth, entry.marking.outer / 2);
+  // 既定の外の円 82.1pt・文字サイズ 50pt の 2 桁は縮めない（線の太さは文字サイズ 50 の 0.7 × 0.12 倍）。
+  const twelve = markingEntry('number', { outer: 82.1, fontSize: 50, number: 12 });
+  assert.equal(geometry.numberSizeOf(twelve), 50);
+  assert.equal(draw(twelve).querySelector('polyline').getAttribute('stroke-width'), '4.2');
+  // 3〜4 桁・外の円を小さくした時・文字サイズを大きくした時は縮め、外の円の線の内側に収まる。
+  for (const extra of [{ number: 123 }, { number: 1234 }, { number: 12, outer: 41.05, fontSize: 25 }, { number: 12, fontSize: 200 }]) {
+    const entry = markingEntry('number', { outer: 82.1, fontSize: 50, ...extra });
+    assert.ok(geometry.numberSizeOf(entry) < entry.marking.fontSize, JSON.stringify(extra));
+    assert.ok(numberReach(entry) <= inside(entry), JSON.stringify(extra));
+    assert.ok(Math.abs(entry.rect[2] - entry.rect[0] - entry.marking.outer) < 0.02, 'rect は外の円の直径だけ');
+  }
+  // 1234 の文字サイズ 50 は 82.1pt の円に収まらないので、30.19pt に縮めて描く。値（プロパティパネルの文字サイズ）は 50 のまま。
+  const wide = markingEntry('number', { outer: 82.1, fontSize: 50, number: 1234 });
+  assert.equal(wide.marking.fontSize, 50);
+  assert.equal(geometry.numberSizeOf(wide), 30.19);
+  // 外の円の線の内側が無ければ、番号は描かない。
+  assert.equal(geometry.partsOf(markingEntry('number', { outer: 4, dot: 1, ring: 1, fontSize: 50, number: 12 })).length, 1);
+});
+
 test('不透明度は <g opacity> で 1 つの絵として薄める', () => {
   assert.equal(draw({ ...markingEntry('target'), opacity: 0.4 }).getAttribute('opacity'), '0.4');
 });

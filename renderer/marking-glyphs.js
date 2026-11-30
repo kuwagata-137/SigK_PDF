@@ -15,6 +15,8 @@
   const CELL = 0.6;
   const GAP = 0.2;
   const ARC_STEP = 15;
+  // 番号と外の円の線の間の余白（文字サイズに対する比。決定102 ⑥・質問 MK5 案B）。
+  const MARGIN_RATIO = 0.1;
 
   function round(value) {
     return Math.round(value * 100) / 100;
@@ -63,6 +65,15 @@
     return { width: text + width, height: height + width, lineWidth: width, textWidth: text, glyphHeight: height };
   }
 
+  // 外の円の線の内側の直径 inner（pt）に、番号が収まる文字サイズ（pt）。fontSize が収まればそのまま、収まらなければ縮める
+  // （決定102 ⑥・質問 MK4「円の大きさではなく、数字の大きさを調整してはみ出さないようにしてください」）。番号を囲む四角の対角線と、
+  // 両側の余白（文字サイズの 0.1 倍。質問 MK5 案B）の和が inner 以下になる大きさ。0.01 pt 単位で切り捨てる（はみ出さない側へ丸める）。
+  function fittedFontSize(number, fontSize, inner) {
+    const unit = boxOf(number, 1);
+    const limit = Math.max(0, inner) / (Math.hypot(unit.width, unit.height) + 2 * MARGIN_RATIO);
+    return Math.min(fontSize, Math.floor(limit * 100) / 100);
+  }
+
   // 番号を、中心 center（紙の座標・y は上向き）に置いた折れ線の並び。{ strokes, lineWidth }。
   function strokesOf(number, fontSize, center) {
     const box = boxOf(number, fontSize);
@@ -79,5 +90,5 @@
   }
 
   const SigK = (root.SigK = root.SigK || {});
-  SigK.markingGlyphs = { HEIGHT_RATIO, WIDTH_RATIO, CELL, GAP, GLYPHS, boxOf, strokesOf };
+  SigK.markingGlyphs = { HEIGHT_RATIO, WIDTH_RATIO, CELL, GAP, MARGIN_RATIO, GLYPHS, boxOf, fittedFontSize, strokesOf };
 })(typeof window !== 'undefined' ? window : globalThis);
