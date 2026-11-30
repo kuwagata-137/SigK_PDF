@@ -18,7 +18,7 @@ const path = require('node:path');
 const { toBytes } = require('../file-io.js');
 
 const { failure, passFailure } = require('./task-failure.js');
-const { DEFAULT_FONT_ID, defaultFont, fontById } = require('./text-fonts.js');
+const { DEFAULT_FONT_ID, defaultFont, fontById, openFace } = require('./text-fonts.js');
 
 // フォントのファイルと名前は、フォントの一覧（text-fonts.js。版 1.5.0 の③の下準備）の既定のフォントから取る。
 const DEFAULT_FONT = defaultFont();
@@ -58,12 +58,12 @@ function paddedSubset(subset) {
 }
 
 // postscriptName を渡すと、.ttc（複数のフォントを 1 つにしたファイル）からその名前のフォントを選ぶ（pdf-lib は名前を渡さずに
-// create を呼ぶため、ここで決めておく）。
+// create を呼ぶため、ここで決めておく）。.ttf は名前を渡さずに開く（text-fonts.js の openFace）。
 function paddedFontkit(fontkit, postscriptName = null) {
   return {
     create(bytes, name) {
-      const font = fontkit.create(bytes, postscriptName ?? name);
-      if (font === null || font === undefined || Array.isArray(font.fonts))
+      const font = openFace(fontkit, bytes, postscriptName ?? name ?? null);
+      if (font === null)
         throw new Error(`フォント ${postscriptName ?? name ?? ''} が見つかりません`);
       const createSubset = font.createSubset.bind(font);
       font.createSubset = () => paddedSubset(createSubset());
