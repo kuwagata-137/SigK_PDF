@@ -13,6 +13,16 @@
     return root.SigK.textFonts.usableFont(fontId).family;
   }
 
+  // 入力欄（textarea）の font-family（spec-7-11 確定事項T9）。入力欄は CSS の行の中に、フォントの ascent と descent で文字を置くので、
+  // Windows のフォントは、ascent と descent を Noto Sans JP と同じ値にした入力欄用の書体を先に書く（無ければ元のフォントで描く）。
+  // 既定のフォントと、このパソコンで使えないフォントは ''（shell.css の Noto Sans JP のまま）。
+  function editorFamilyOf(fontId) {
+    if (fontId === undefined)
+      return '';
+    const font = root.SigK.textFonts.usableFont(fontId);
+    return font.editorFamily === null ? '' : `"${font.editorFamily}", "${font.family}", sans-serif`;
+  }
+
   // 太字の書体で描くか。太字の書体が無いフォント（MS ゴシック・MS 明朝）の太字は、標準の書体で描き、文字の線を太くする（擬似太字）。
   function boldOf(bold, fontId) {
     return bold === true && root.SigK.textFonts.hasBold(fontId);
@@ -105,5 +115,5 @@
   }
 
   const SigK = (root.SigK = root.SigK || {});
-  SigK.freeTextFont = { get FAMILY() { return family(); }, ADVANCE_PX, SYNTHETIC_BOLD_RATIO, family, boldOf, syntheticBoldOf, fontOf, ensureLoaded, isLoaded, measure, advanceOf };
+  SigK.freeTextFont = { get FAMILY() { return family(); }, ADVANCE_PX, SYNTHETIC_BOLD_RATIO, family, editorFamilyOf, boldOf, syntheticBoldOf, fontOf, ensureLoaded, isLoaded, measure, advanceOf };
 })(typeof window !== 'undefined' ? window : globalThis);

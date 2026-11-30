@@ -12,10 +12,13 @@
   //   family   … 画面で描く時の font-family
   //   daName   … /DA に書くフォント名（自分で付けたテキストの印。spec-4-2 確定事項13）
   //   bundled  … SigK PDF に同梱するか
+  //   editorFamily … 入力欄（textarea）で描く時の font-family。Windows のフォントは、ascent と descent を Noto Sans JP と同じ値にした
+  //                  入力欄用の書体（shell.css の @font-face）で、文字の上下の位置を確定した後とそろえる（spec-7-11 確定事項T9）。
+  //                  同梱のフォントは null（入力欄も同じ書体）
 
   const DEFAULT_FONT_ID = 'noto-sans-jp';
 
-  const font = (id, label, family, daName, bundled = false) => Object.freeze({ id, label, family, daName, bundled });
+  const font = (id, label, family, daName, bundled = false) => Object.freeze({ id, label, family, daName, bundled, editorFamily: bundled ? null : `SigK Editor ${family}` });
   const TEXT_FONTS = Object.freeze([
     font('noto-sans-jp', 'Noto Sans JP', 'SigK Noto Sans JP', 'SigKJP', true),
     font('yu-gothic', '游ゴシック', 'Yu Gothic', 'SigKYG'),

@@ -63,6 +63,19 @@ test('place は新しい形を折り返す入力欄にし、余白と斜体の�
   assert.equal(area.style.fontWeight, '');
 });
 
+test('place は Windows のフォントの入力欄を、ascent と descent を Noto Sans JP にそろえた入力欄用の書体で描く（代わりに元のフォント。spec-7-11 確定事項T9）', () => {
+  const { win, doc, node } = makeWorld();
+  win.SigK.textFonts.setAvailable([{ id: 'yu-gothic', bold: true }]);
+  const area = node.create(doc, '', { onInput() {}, onKeyDown() {} });
+  const viewport = { scale: 2, rotation: 0, convertToViewportPoint: (x, y) => [x * 2, (842 - y) * 2] };
+  node.place(area, { origin: [100, 700], fontSize: 12, color: '#c00000', rotation: 0, font: 'yu-gothic' }, viewport);
+  assert.equal(area.style.fontFamily, '"SigK Editor Yu Gothic", "Yu Gothic", sans-serif');
+  node.place(area, { origin: [100, 700], fontSize: 12, color: '#c00000', rotation: 0, font: 'meiryo' }, viewport);
+  assert.equal(area.style.fontFamily, '', 'このパソコンで使えないフォントは、既定の Noto Sans JP（shell.css のまま）');
+  node.place(area, { origin: [100, 700], fontSize: 12, color: '#c00000', rotation: 0 }, viewport);
+  assert.equal(area.style.fontFamily, '');
+});
+
 test('autosize は新しい形なら真ん中の幅と折り返した行数の高さにする', () => {
   const { doc, node } = makeWorld();
   const area = node.create(doc, 'あいうえおかきくけこさしすせそ', { onInput() {}, onKeyDown() {} });
