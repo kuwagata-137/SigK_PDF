@@ -19,6 +19,9 @@
     const { host } = ctx;
     if (host === null || !host.isOpen() || host.isBusy())
       return;
+    // 窓を閉じた後（アプリの終了・試験の片付け）に、プリンターの設定が遅れて届くことがある（print-dialog.js の render と同じ）。
+    if (host.doc.getElementById('print-preview-paper') === null)
+      return;
     if (D().getConfig() === null) {
       root.SigK.printPreview.showStatus('プリンター情報を取得しています…');
       return;

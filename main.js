@@ -592,7 +592,13 @@ function registerIpc() {
         logError({ message: 'プリンターの一覧を取得できませんでした', stack: err?.stack, context: { where: 'print:listPrinters' } });
         return [];
       }),
-      printers.defaultPrinter(),
+      // 既定のプリンターが分かったら、その設定の取得をすぐに始める（決定105）。印刷画面は既定のプリンターの設定を続けて求めるので、
+      // 一覧の取得と、レンダラーからの問い合わせを待つ間に PowerShell を進めておく（取得中の結果は printer-config.js が使い回す）。
+      printers.defaultPrinter().then((name) => {
+        if (name !== null)
+          printers.config(name);
+        return name;
+      }),
     ]);
     return { ok: true, printers: list.map(({ name, displayName }) => ({ name, displayName: displayName || name })), defaultName };
   });

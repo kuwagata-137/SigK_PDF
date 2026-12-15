@@ -141,6 +141,8 @@
     root.SigK.annotate?.finishEditing();
     // 前の準備が残っていれば捨てる（世代を進める。spec-4b-7a 点検の直し）。
     abandon();
+    // 前に開いた時のプレビュー（別の文書・別のページの絵）を、新しい絵を描く前に消す（決定105）。
+    root.SigK.printPreview.reset();
     D().showError(null);
     D().setPageCount(viewer().getState().pageCount);
     D().setState(S().forOpen(D().getState()));
@@ -182,6 +184,8 @@
       return false;
     abandon();
     hideDialog();
+    // 描いている途中のプレビューを捨て、控えた絵を解放する（閉じた後に描き終えた絵を、次に開いた時に見せない。決定105）。
+    root.SigK.printPreview.reset();
     return true;
   }
 
@@ -197,7 +201,9 @@
     for (const part of [D(), root.SigK.printPreview, root.SigK.printPageSetup, root.SigK.printProgress, root.SigK.printInfo])
       part.init(doc);
     actions().init({ doc, isOpen: isDialogOpen, isBusy: () => ctx.busy, jobFor, close });
-    printers().init({ onLoading: () => actions().refreshPreview(), onLoaded: () => actions().schedulePreview(false) });
+    // 設定が届いたら、待たずにプレビューを描く（決定105。待つのは、続けて設定を変える操作の時だけ）。keepIndex は、取得し直した設定で
+    // 描き直す時に、見ている用紙の番号を保つかどうか。
+    printers().init({ onLoading: () => actions().refreshPreview(), onLoaded: (keepIndex = false) => actions().refreshPreview(keepIndex) });
     root.SigK.printDialogInput.init(doc, {
       onChange: () => actions().schedulePreview(),
       onPrinter: (name) => printers().select(name),
@@ -217,6 +223,8 @@
           abandon();
       });
     }
+    // 閉じた後は、描いている途中のプレビューを捨て、控えた絵を解放する（決定105）。
+    dialog.addEventListener('close', () => root.SigK.printPreview.reset());
     doc.getElementById('btn-print')?.addEventListener('click', () => {
       if (doc.getElementById('btn-print').getAttribute('aria-disabled') !== 'true')
         open();

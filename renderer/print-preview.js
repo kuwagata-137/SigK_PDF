@@ -14,7 +14,13 @@
   const SIZE_LABEL = Object.freeze({ dx: 1, dy: -24 });
   const UM_PER_INCH = 25400;
 
-  const ctx = { el: null, plan: null, job: null, index: 0, token: 0, mode: 'size' };
+  // 控える絵の数（決定105。Claude の案。拡大率 200% の A3 でも 1 枚 1 MB 未満なので、16 枚で 16 MB 未満）。
+  const KEEP = 16;
+
+  // kept: 描いた絵の控え（キー → canvas。古い順）。印刷画面を開いている間だけ、同じ用紙・同じ設定の絵を描き直さずに使い回す
+  // （用紙を行き来した時・設定を戻した時）。開き直した時と閉じた時（reset）に捨てる（書き込みを変えた後に前の絵を見せないため）。
+  // shownSheet: 表示している絵の用紙のキー（色の設定を除く）。
+  const ctx = { el: null, plan: null, job: null, index: 0, token: 0, mode: 'size', kept: new Map(), shownSheet: null };
 
   const $ = (id) => ctx.el.doc.getElementById(id);
   const mm = (um) => (um / 1000).toFixed(2);
@@ -25,9 +31,14 @@
     node.hidden = text === null || text === undefined || text === '';
   }
 
+  function clearPaper() {
+    $('print-preview-paper').replaceChildren();
+    ctx.shownSheet = null;
+  }
+
   function clearSheet() {
     $('print-preview-paper').hidden = true;
-    $('print-preview-paper').replaceChildren();
+    clearPaper();
     $('print-preview-size').textContent = '';
     $('print-preview-scale').textContent = '';
     $('print-preview-count').textContent = '';
@@ -87,7 +98,39 @@
     return `${ctx.index + 1} / ${count} ページ${suffix}`;
   }
 
+  // 控えのキー。sheet は用紙とページの配置（用紙の大きさ・ページ番号・位置・倍率・回転）、paint は色と注釈の設定も含めたもの。
+  // JSON にできない時（循環した参照）は null（控えない）。
+  function keysOf(sheet, layout, job) {
+    try {
+      const key = JSON.stringify([sheet, layout.dpi]);
+      return { sheet: key, paint: JSON.stringify([key, job.grayscale === true, job.inkSave === true, job.annotations ?? null]) };
+    } catch {
+      return { sheet: null, paint: null };
+    }
+  }
+
+  function keep(key, canvas) {
+    if (key === null)
+      return;
+    ctx.kept.delete(key);
+    ctx.kept.set(key, canvas);
+    while (ctx.kept.size > KEEP) {
+      const [oldest, old] = ctx.kept.entries().next().value;
+      ctx.kept.delete(oldest);
+      if (!old.isConnected)
+        root.SigK.pageImage.release(old);
+    }
+  }
+
+  function showCanvas(canvas, keys, dpr) {
+    fitCanvas(canvas, dpr);
+    $('print-preview-paper').replaceChildren(canvas);
+    ctx.shownSheet = keys.sheet;
+  }
+
   // 今のシートを描く。古い描画（設定を続けて変えた時）は token で捨てる。
+  // 控えに同じ絵があれば、描かずに表示する。無ければ、新しい絵が届くまでの間、前の絵は同じ用紙の時（色の設定だけを変えた時）だけ残し、
+  // ほかの用紙の絵は消して白い用紙を表示する（前の用紙の絵を、新しい用紙の番号と寸法のまま見せない。決定105）。
   async function draw() {
     const { plan, job } = ctx;
     if (plan === null || job === null || plan.sheets.length === 0) {
@@ -110,6 +153,15 @@
     // jsdom（試験）には 2D コンテキストが無い。文字の表示までにする。
     if (!root.SigK.pageImage.hasCanvas(ctx.el.doc.defaultView))
       return;
+    const keys = keysOf(sheet, layout, job);
+    const kept = keys.paint === null ? undefined : ctx.kept.get(keys.paint);
+    if (kept !== undefined) {
+      keep(keys.paint, kept);
+      showCanvas(kept, keys, dpr);
+      return;
+    }
+    if (keys.sheet === null || keys.sheet !== ctx.shownSheet)
+      clearPaper();
     const drawn = await root.SigK.printSheetRender.composeSheet(ctx.el.doc, sheet, {
       dpi: layout.dpi,
       forPrint: false,
@@ -118,12 +170,18 @@
       renderPart: root.SigK.printJob.partRenderer(ctx.el.doc, job.annotations),
       labelOf: root.SigK.printJob.labelMaker(root.SigK.viewer.getState().file?.name, new Date()),
     }).catch(() => ({ canvas: null }));
-    if (mine !== ctx.token || drawn.canvas === null) {
+    // 描いている間に、新しい描画が始まった時・窓を閉じた時（アプリの終了・試験の片付け）は、描いた絵を捨てる。
+    if (mine !== ctx.token || $('print-preview-paper') === null) {
       root.SigK.pageImage.release(drawn.canvas);
       return;
     }
-    fitCanvas(drawn.canvas, dpr);
-    $('print-preview-paper').replaceChildren(drawn.canvas);
+    // 描けなかった時は、前の絵を残さない（白い用紙にする）。
+    if (drawn.canvas === null) {
+      clearPaper();
+      return;
+    }
+    keep(keys.paint, drawn.canvas);
+    showCanvas(drawn.canvas, keys, dpr);
   }
 
   // 配置を受け取って描く。keepIndex なら、今見ている用紙の番号を保つ。
@@ -144,6 +202,21 @@
     setStatus(text);
   }
 
+  // 印刷画面を開いた時・閉じた時: 描いている途中の絵を捨て、表示している絵と控えを消す（前の文書・前のページの絵を、開き直した時に見せない。決定105）。
+  function reset() {
+    ctx.token += 1;
+    ctx.plan = null;
+    ctx.job = null;
+    ctx.index = 0;
+    if (ctx.el !== null) {
+      clearSheet();
+      setStatus(null);
+    }
+    for (const canvas of ctx.kept.values())
+      root.SigK.pageImage.release(canvas);
+    ctx.kept.clear();
+  }
+
   function go(index) {
     if (ctx.plan === null || index < 0 || index >= ctx.plan.sheets.length || index === ctx.index)
       return;
@@ -162,5 +235,5 @@
   }
 
   const SigK = (root.SigK = root.SigK || {});
-  SigK.printPreview = { BOX, paperLayout, init, show, showStatus, getIndex: () => ctx.index, drawn: () => ctx.token };
+  SigK.printPreview = { BOX, paperLayout, init, show, showStatus, reset, getIndex: () => ctx.index, drawn: () => ctx.token };
 })(typeof window !== 'undefined' ? window : globalThis);
