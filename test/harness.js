@@ -464,6 +464,8 @@ async function createShell({
   printers = [{ name: '試験用プリンター', displayName: '試験用プリンター' }, { name: '試験用プリンター2', displayName: '試験用プリンター2' }],
   defaultPrinter = '試験用プリンター',
   printerConfigs = {},
+  // printAPI.listPrinters() の known（前に起動した時に取得してファイルに残した設定。決定105 の追加）。
+  rememberedConfigs = {},
   // taskAPI.run() が返すものの並び。1本ずつ取り出す（spec-1-6）。
   taskResults = [],
   // annotationAPI.readDetails() が返すものの並び（spec-4b-1a 確定事項20）。1 本ずつ取り出し、無ければ
@@ -820,7 +822,9 @@ async function createShell({
         printCalls.push(structuredClone(options ?? {}));
         return typeof printResult === 'function' ? printResult(options) : printResult;
       },
-      listPrinters: async () => ({ ok: true, printers: printers.map((printer) => ({ ...printer })), defaultName: defaultPrinter }),
+      listPrinters: async () => ({
+        ok: true, printers: printers.map((printer) => ({ ...printer })), defaultName: defaultPrinter, known: structuredClone(rememberedConfigs),
+      }),
       printerConfig: async (name) => structuredClone(printerConfigs[name] ?? TEST_PRINTER_CONFIG),
       openPreferences: async (name) => {
         preferenceCalls.push(name);

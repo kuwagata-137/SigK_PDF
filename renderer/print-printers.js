@@ -72,6 +72,11 @@
     if (mine !== ctx.token)
       return;
     const printers = listed?.printers ?? [];
+    // 前に起動した時に取得してファイルに残した設定（決定105 の追加）。この起動で取得した設定があれば、そちらを使う。
+    for (const [known, config] of Object.entries(listed?.known ?? {})) {
+      if (!ctx.known.has(known))
+        remember(known, config);
+    }
     D().setPrinters(printers);
     const state = D().getState();
     const keep = printers.some((printer) => printer.name === state.printer);

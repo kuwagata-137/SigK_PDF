@@ -159,6 +159,29 @@ test('開き直した時は、前に取得したプリンターの設定で、�
   assert.equal(fake.calls.length, drawnBefore + 1, '同じ設定では描き直さない');
 });
 
+test('アプリを起動し直した後の最初の印刷画面でも、ファイルに残した設定で、取得を待たずにプレビューを描く（決定105 の追加）', async (t) => {
+  const configs = { 試験用プリンター: { ...structuredClone(TEST_PRINTER_CONFIG), paper: A3, imageable: { x: 4230, y: 4230, width: 288540, height: 411540 } } };
+  const { shell, fake } = await setup(t, { printerConfigs: configs, rememberedConfigs: { 試験用プリンター: structuredClone(TEST_PRINTER_CONFIG) } });
+  // プリンターの設定の取得（PowerShell）を待たせる。
+  const wait = deferred();
+  const configOf = shell.window.printAPI.printerConfig;
+  shell.window.printAPI.printerConfig = (name) => wait.promise.then(() => configOf(name));
+
+  withCanvas(shell, () => assert.equal(shell.SigK.print.open(), true));
+  await shell.flush();
+  withCanvas(shell, () => shell.SigK.print.refreshPreview(false));
+  await shell.flush();
+  assert.equal(shell.document.getElementById('print-preview-size').textContent, '210.00 x 297.00 ミリ', 'ファイルに残した設定（A4）で描いた');
+  assert.ok(fake.calls.length >= 1);
+  assert.ok(shownCanvas(shell) !== null);
+
+  // 取得し終えた設定が違う時は描き直し、［印刷］も新しい設定を使う。
+  wait.resolve();
+  await shell.SigK.print.whenConfigReady();
+  assert.equal(shell.document.getElementById('print-preview-size').textContent, '297.00 x 420.00 ミリ', '取得し直した設定（A3）');
+  assert.equal(shell.SigK.printDialog.getConfig().paper.id, A3.id);
+});
+
 test('取得し直したプリンターの設定が前と違う時は、新しい設定で描き直し、［印刷］も新しい設定を使う', async (t) => {
   const configs = { 試験用プリンター: structuredClone(TEST_PRINTER_CONFIG) };
   const { shell } = await setup(t, { printerConfigs: configs });

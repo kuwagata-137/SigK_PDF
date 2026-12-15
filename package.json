@@ -65,6 +65,8 @@
       "default-apps-link.js",
       "printer-xml.js",
       "printer-config.js",
+      "default-printer.js",
+      "printer-config-store.js",
       "print-job-options.js",
       "task-runner.js",
       "smoke-window.js",
