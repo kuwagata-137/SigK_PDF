@@ -9,7 +9,8 @@
   // Ctrl を押している間は写しを作る形になり、元は元の位置に戻って写し（annotation-ghosts.js）が動く。引いている途中の Ctrl の
   // 押し離しも効く（確定事項G1・G2）。
 
-  // 掴んで動かしているもの { keys, index, viewport, node, start(px), last(px), shift, copy, groups, moved }。無ければ null。
+  // 掴んで動かしているもの { keys, index, viewport, node, start(px), last(px), shift, copy, groups, moved, view(#view), scroll(押した時の
+  // #view のスクロール位置 [横, 縦]) }。無ければ null。
   let drag = null;
 
   function annotate() {
@@ -53,10 +54,15 @@
     return [...current.groups.values()].filter((group) => group !== null);
   }
 
-  // 押した点からの動き（画面の px）。Shift なら大きい方の向きだけ（等しいときは横）。
+  function scrollOf(view) {
+    return view === null ? [0, 0] : [view.scrollLeft, view.scrollTop];
+  }
+
+  // 押した点からの動き（画面の px）。スクロールした分も入れる（決定103 ②）。Shift なら大きい方の向きだけ（等しいときは横）。
   function offsetOf(current) {
-    const dx = current.last[0] - current.start[0];
-    const dy = current.last[1] - current.start[1];
+    const scroll = scrollOf(current.view);
+    const dx = current.last[0] - current.start[0] + scroll[0] - current.scroll[0];
+    const dy = current.last[1] - current.start[1] + scroll[1] - current.scroll[1];
     if (!current.shift)
       return [dx, dy];
     return Math.abs(dx) >= Math.abs(dy) ? [dx, 0] : [0, dy];
@@ -73,9 +79,11 @@
       return false;
     event.preventDefault();
     const start = [event.clientX, event.clientY];
+    const view = page.node.ownerDocument.getElementById('view');
     drag = {
       keys: root.SigK.annotateBulk.movableKeys(), index: page.index, viewport, node: page.node,
       start, last: start, shift: event.shiftKey === true, copy: event.ctrlKey === true, groups: new Map(), moved: false,
+      view, scroll: scrollOf(view),
     };
     return true;
   }
@@ -122,7 +130,15 @@
     if (Math.abs(drag.last[0] - drag.start[0]) > slop() || Math.abs(drag.last[1] - drag.start[1]) > slop())
       drag.moved = true;
     paint(drag);
+    // ページの表示域の端に寄せたら、表示を自動でスクロールする（docs/07 決定103 ②）。
+    if (drag.moved)
+      root.SigK.annotateDragScroll?.update({ view: drag.view, point: drag.last, onTick: repaintAfterScroll });
     return true;
+  }
+
+  function repaintAfterScroll() {
+    if (drag !== null && drag.moved)
+      paint(drag);
   }
 
   // Shift と Ctrl の押し離しは、マウスを動かさなくても効かせる（確定事項F5・G1）。
@@ -145,6 +161,7 @@
     current.shift = event.shiftKey === true;
     current.copy = event.ctrlKey === true;
     const [dx, dy] = offsetOf(current);
+    root.SigK.annotateDragScroll?.stop();
     clearPaint(current);
     setCursor(null);
     drag = null;
@@ -165,6 +182,7 @@
     const current = drag;
     if (current === null)
       return false;
+    root.SigK.annotateDragScroll?.stop();
     clearPaint(current);
     setCursor(null);
     drag = null;
@@ -174,6 +192,7 @@
   function init(doc) {
     doc.addEventListener('keydown', onKey);
     doc.addEventListener('keyup', onKey);
+    doc.getElementById('view')?.addEventListener('scroll', repaintAfterScroll);
   }
 
   const SigK = (root.SigK = root.SigK || {});
