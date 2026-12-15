@@ -56,18 +56,49 @@ function printScript(value) {
     const $ = (id) => document.getElementById(id);
     const box = (id) => { const r = $(id)?.getBoundingClientRect(); return r ? { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) } : null; };
 
+    // プレビューの速さと残像を測る（決定105）。start から、前の絵（data-smoke-old を付けた canvas）が見えなくなるまで（staleMs）と、
+    // 新しい絵が表示されるまで（previewMs）の時間。
+    const watchPreview = async (start, limit = 60000) => {
+      let staleMs = null;
+      while (performance.now() - start < limit) {
+        const paper = $('print-preview-paper');
+        const canvas = paper.querySelector('canvas');
+        if (staleMs === null && (paper.hidden || paper.querySelector('canvas[data-smoke-old]') === null))
+          staleMs = Math.round(performance.now() - start);
+        if (canvas !== null && canvas.dataset.smokeOld === undefined && !paper.hidden)
+          return { previewMs: Math.round(performance.now() - start), staleMs };
+        await wait(5);
+      }
+      return { previewMs: null, staleMs };
+    };
+
+    // プリンターの一覧が届くまでの時間（listMs）も測る。
+    let listedAt = null;
+    const setPrinters = window.SigK.printDialog.setPrinters;
+    window.SigK.printDialog.setPrinters = (list) => { listedAt ??= performance.now(); setPrinters(list); };
+    const tOpen = performance.now();
     window.SigK.print.open();
     const t0 = performance.now();
     await window.SigK.print.whenConfigReady();
     const configMs = Math.round(performance.now() - t0);
+    const firstPreview = await watchPreview(tOpen);
+    const listMs = listedAt === null ? null : Math.round(listedAt - tOpen);
     const config = window.SigK.printDialog.getConfig();
     const printerCount = $('print-printer').options.length;
 
     const t1 = performance.now();
     const result = await window.SigK.print.prepare({ mode, text: range });
     const prepareMs = Math.round(performance.now() - t1);
+    // 開き直した時: 前の絵が残る時間と、新しい絵が表示されるまでの時間（決定105）。
+    $('print-preview-paper').querySelector('canvas')?.setAttribute('data-smoke-old', '1');
+    window.SigK.print.close();
+    await wait(50);
+    const tReopen = performance.now();
+    window.SigK.print.open();
+    const reopenPreview = await watchPreview(tReopen);
     const measured = {
       mode, range, views, configMs, prepareMs, printerCount,
+      listMs, previewMs: firstPreview.previewMs, reopenPreviewMs: reopenPreview.previewMs, reopenStaleMs: reopenPreview.staleMs,
       config: config && { source: config.source, paper: config.paper, imageable: config.imageable, duplex: config.duplex, color: config.color, sizes: config.paperSizes.length },
       error: result.error || null,
       pages: (result.pages || []).slice(0, 12),
