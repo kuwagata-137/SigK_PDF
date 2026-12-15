@@ -143,10 +143,10 @@
     press().up(event, pressed);
   }
 
-  // ダブルクリックしたテキストは入力欄を開く（spec-4-2 確定事項5）。ノートは「本文」欄へ（spec-4-4 確定事項7）。
+  // ダブルクリックしたテキストは入力欄を開く（spec-4-2 確定事項5）。ノートは「本文」欄へ（spec-4-4 確定事項7）。ハンドでも同じ（線の上だけ。決定104 ②）。
   // 左＋右の最中と直後のダブルクリック（左＋右の左の押しと続けた押しで出る）は捨てる（spec-4b-3b 確定事項E4）。
   function onDoubleClick(event) {
-    if (!inAnnotMode() || !isOpen() || holdingHand() || ['eraser', 'mosaic', 'trim'].includes(annotate().getTool()) || rightButton()?.recentlyChorded() === true)
+    if (!inAnnotMode() || !isOpen() || ['eraser', 'mosaic', 'trim'].includes(annotate().getTool()) || rightButton()?.recentlyChorded() === true)
       return;
     // 描いている途中の多角形は、開いたまま確定する（spec-4b-5a 確定事項15）。直線・矢印の道具では、書き込みの端・角・頂点の近くを
     // 始点にして引き始める（確定事項19）。
@@ -155,7 +155,7 @@
     const page = press().pageAt(event);
     if (page === null)
       return;
-    const hit = annotate().hitTest(page.index, page.point);
+    const hit = annotate().hitTest(page.index, page.point, { outline: holdingHand() });
     if (hit !== null && (root.SigK.annotateText?.beginEdit(hit) === true || root.SigK.annotateNote?.beginEdit(hit) === true))
       event.preventDefault();
   }

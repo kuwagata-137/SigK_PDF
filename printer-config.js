@@ -3,7 +3,7 @@
 // プリンターの既定の設定を Windows から取得する（docs/spec-7-7-print-dialog.md 確定事項C3）。
 //
 // Electron の getPrintersAsync は、既定のプリンター・用紙・両面・印刷可能領域を返さない。そこで、
-// 既定のプリンターはレジストリの Device の値を読む。用紙などは、PowerShell で System.Printing の印刷チケットを読む
+// 既定のプリンターはレジストリの Device の値を reg.exe で読む（default-printer.js）。用紙などは、PowerShell で System.Printing の印刷チケットを読む
 // （CONFIG_SCRIPT。読めない時は Get-PrintConfiguration）。
 // ［プロパティ(P)］で開く印刷設定の画面（質問 PR1 案A）は printui.dll で開く。
 // どれも外部のコマンドなので、実行する関数（execFile・spawn）は外から渡す（試験では偽物を渡す）。
@@ -12,6 +12,7 @@
 
 const path = require('node:path');
 const { buildConfig, fallbackConfig } = require('./printer-xml.js');
+const { parseDeviceValue, createDefaultPrinter } = require('./default-printer.js');
 
 const QUERY_TIMEOUT = 20000;
 // 能力情報の XML は、ドライバーによっては数百 KB になる。
@@ -76,16 +77,6 @@ function systemExe(env, ...parts) {
   return path.win32.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32', ...parts);
 }
 
-// Device の値は「プリンター名,winspool,ポート名」の形。名前の後ろの 2 つを外す。
-function parseDeviceValue(text) {
-  const value = String(text ?? '').replace(/^\uFEFF/, '').trim();
-  if (value === '')
-    return null;
-  const parts = value.split(',');
-  const name = (parts.length >= 3 ? parts.slice(0, -2).join(',') : parts[0]).trim();
-  return name === '' ? null : name;
-}
-
 function parseConfigOutput(text) {
   const body = String(text ?? '').replace(/^\uFEFF/, '').trim();
   if (body === '')
@@ -121,7 +112,8 @@ function errorContext(error, name = null) {
   return { where: 'printer-config', stderr: redact(error?.stderrText, name) };
 }
 
-function createPrinterConfig({ execFile, spawn, logError = () => {}, env = process.env }) {
+// store: 取得できた設定をファイルに残す所（printer-config-store.js。決定105 の追加）。無い時は残さない。
+function createPrinterConfig({ execFile, spawn, logError = () => {}, env = process.env, store = null }) {
   const powershell = systemExe(env, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const rundll32 = systemExe(env, 'rundll32.exe');
   // プリンターごとの取得結果。取得中は同じ Promise を返し、PowerShell を 2 回起こさない。成功だけを保持する。
@@ -133,7 +125,8 @@ function createPrinterConfig({ execFile, spawn, logError = () => {}, env = proce
     });
   }
 
-  async function defaultPrinter() {
+  // 既定のプリンターは reg.exe で読み、読めない時だけ PowerShell で読む（default-printer.js。決定105 の追加）。
+  async function readDefaultByPowerShell() {
     try {
       return parseDeviceValue(await runPowerShell(DEFAULT_SCRIPT));
     } catch (error) {
@@ -141,6 +134,8 @@ function createPrinterConfig({ execFile, spawn, logError = () => {}, env = proce
       return null;
     }
   }
+
+  const defaultPrinter = createDefaultPrinter({ execFile, reg: systemExe(env, 'reg.exe'), readByPowerShell: readDefaultByPowerShell });
 
   async function query(name) {
     try {
@@ -162,6 +157,8 @@ function createPrinterConfig({ execFile, spawn, logError = () => {}, env = proce
     const pending = query(name).then((result) => {
       if (result.ok !== true)
         cache.delete(name);
+      else
+        store?.put(name, result);
       return result;
     });
     cache.set(name, pending);
@@ -196,7 +193,10 @@ function createPrinterConfig({ execFile, spawn, logError = () => {}, env = proce
     });
   }
 
-  return { defaultPrinter, config, invalidate, openPreferences };
+  // 前に取得してファイルに残した設定（names のうち残っているもの）。印刷画面を最初に開いた時に、取得を待たずに描くため。
+  const remembered = (names) => store?.get(names) ?? {};
+
+  return { defaultPrinter, config, remembered, invalidate, openPreferences };
 }
 
 module.exports = { DEFAULT_SCRIPT, CONFIG_SCRIPT, parseDeviceValue, parseConfigOutput, redact, createPrinterConfig };

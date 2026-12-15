@@ -386,3 +386,16 @@ test('silent でない印刷（Windows の印刷画面）は、以前と同じ�
   assert.deepEqual(buildPrintSettings(null), { silent: false, printBackground: true });
   assert.deepEqual(buildPrintSettings({ deviceName: '' }), { silent: false, printBackground: true });
 });
+
+test('取得できた設定だけをファイルに残す所へ渡し、残した設定を返す（決定105 の追加）', async () => {
+  const puts = [];
+  const store = { put: (name, config) => puts.push(name), get: (names) => ({ [names[0]]: { ok: true } }) };
+  const fake = fakeExecFile((count) => (count === 1 ? { error: new Error('failed') } : { stdout: CONFIG_JSON }));
+  const printers = createPrinterConfig({ execFile: fake.execFile, spawn: () => null, env: {}, store });
+  await printers.config('試験用');
+  assert.deepEqual(puts, [], '失敗した設定は残さない');
+  await printers.config('試験用');
+  assert.deepEqual(puts, ['試験用']);
+  assert.deepEqual(printers.remembered(['試験用']), { 試験用: { ok: true } });
+  assert.deepEqual(createPrinterConfig({ execFile: fake.execFile, spawn: () => null, env: {} }).remembered(['試験用']), {});
+});

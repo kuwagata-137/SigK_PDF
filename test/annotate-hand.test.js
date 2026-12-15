@@ -207,18 +207,44 @@ test('ハンドのとき、選んでいる四角の角のつまみをドラッ�
   assert.equal(SigK.annotate.getSelected(), a);
 });
 
-test('ハンドのとき、書き込みをダブルクリックしても直し始めない（確定事項A4）', async (t) => {
+test('ハンドのとき、書き込みの線の上をダブルクリックすると直し始め、塗っていない内側では直し始めない（決定104 ②。確定事項A4 を改めた）', async (t) => {
   const shell = await withShell(t);
   const { SigK } = shell;
-  drawSquare(shell, [100, 700], [200, 600]);
+  const a = drawSquare(shell, [100, 700], [200, 600]);
   const calls = [];
   SigK.annotateText.beginEdit = (key) => { calls.push(key); return true; };
-  const at = px(shell, [150, 650]);
-  pageNode(shell).dispatchEvent(new shell.window.MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: at[0], clientY: at[1] }));
-  assert.equal(calls.length, 1, '道具なしなら直し始める（比べるため）');
+  const dblclick = (point) => {
+    const at = px(shell, point);
+    pageNode(shell).dispatchEvent(new shell.window.MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: at[0], clientY: at[1] }));
+  };
+  dblclick([150, 650]);
+  assert.equal(calls.length, 1, '道具なしなら内側でも直し始める（比べるため）');
   SigK.annotate.setTool('hand');
-  pageNode(shell).dispatchEvent(new shell.window.MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: at[0], clientY: at[1] }));
-  assert.equal(calls.length, 1);
+  dblclick([150, 650]);
+  assert.equal(calls.length, 1, 'ハンドでは、塗っていない内側は表示を引く所のまま');
+  dblclick([150, 700]);
+  assert.deepEqual(calls, [a, a]);
+});
+
+test('ハンドのとき、テキストをダブルクリックすると入力欄が開く（決定104 ②）', async (t) => {
+  const shell = await withShell(t);
+  const { SigK, document } = shell;
+  SigK.annotate.setTool('text');
+  const at = px(shell, [100, 700]);
+  mouse(shell, 'mousedown', pageNode(shell), at);
+  mouse(shell, 'mouseup', pageNode(shell), at);
+  const editor = document.querySelector('textarea.free-text-editor');
+  editor.value = 'あいう';
+  editor.dispatchEvent(new shell.window.Event('input', { bubbles: true }));
+  editor.dispatchEvent(new shell.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  const key = SigK.viewer.getAnnotations().added.at(-1).id;
+  assert.equal(document.querySelector('textarea.free-text-editor'), null);
+  SigK.annotate.setTool('hand');
+  const rect = SigK.viewer.getAnnotations().added.at(-1).rect;
+  const inside = px(shell, [(rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2]);
+  pageNode(shell).dispatchEvent(new shell.window.MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: inside[0], clientY: inside[1] }));
+  assert.notEqual(document.querySelector('textarea.free-text-editor'), null);
+  assert.equal(SigK.annotate.getSelected(), key);
 });
 
 test('ハンドのとき、右や中のボタンで押して引いても表示は動かない（確定事項A3）', async (t) => {

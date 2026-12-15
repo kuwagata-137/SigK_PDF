@@ -35,6 +35,7 @@ const { parseLaunchArgs } = require('./launch-args.js');
 const { createLaunchBatcher } = require('./launch-batch.js');
 const { openDefaultAppsSettings } = require('./default-apps-link.js');
 const { createPrinterConfig } = require('./printer-config.js');
+const { createPrinterConfigStore } = require('./printer-config-store.js');
 const { buildPrintSettings } = require('./print-job-options.js');
 const { smokeWindowMode } = require('./smoke-window.js');
 const smokeRewrite = require('./smoke-rewrite.js');
@@ -579,7 +580,12 @@ function registerIpc() {
 
   // 印刷画面のプリンターの一覧・既定のプリンター・プリンターごとの用紙などの初期値・印刷設定の画面
   // （spec-7-7 確定事項C3・質問 PR1 案A）。プリンター名は、一覧にあるものだけを外部のコマンドへ渡す。
-  const printers = createPrinterConfig({ execFile, spawn, logError });
+  // 取得できた設定は printer-configs.json に残し、次に起動した後の最初の印刷画面で、取得を待たずにプレビューを描く（決定105 の追加）。
+  const printerStore = createPrinterConfigStore({
+    dir: app.getPath('userData'),
+    onError: (err) => logError({ message: 'プリンターの設定を保存・読み込みできませんでした', stack: err?.stack, context: { where: 'printer-config-store' } }),
+  });
+  const printers = createPrinterConfig({ execFile, spawn, logError, store: printerStore });
   const knownPrinter = async (contents, name) => {
     if (typeof name !== 'string' || name === '')
       return false;
@@ -587,14 +593,27 @@ function registerIpc() {
     return list.some((printer) => printer.name === name);
   };
   ipcMain.handle('print:listPrinters', async (event) => {
+    const listing = event.sender.getPrintersAsync().catch((err) => {
+      logError({ message: 'プリンターの一覧を取得できませんでした', stack: err?.stack, context: { where: 'print:listPrinters' } });
+      return [];
+    });
+    // reg.exe で読んだ既定のプリンターの名前は、一覧にある時だけ使う（文字コードの読み違いを使わないため。default-printer.js）。
+    const isListed = async (name) => (await listing).some((printer) => printer.name === name);
     const [list, defaultName] = await Promise.all([
-      event.sender.getPrintersAsync().catch((err) => {
-        logError({ message: 'プリンターの一覧を取得できませんでした', stack: err?.stack, context: { where: 'print:listPrinters' } });
-        return [];
+      listing,
+      // 既定のプリンターが分かったら、その設定の取得をすぐに始める（決定105）。印刷画面は既定のプリンターの設定を続けて求めるので、
+      // 一覧の取得と、レンダラーからの問い合わせを待つ間に PowerShell を進めておく（取得中の結果は printer-config.js が使い回す）。
+      printers.defaultPrinter(isListed).then((name) => {
+        if (name !== null)
+          printers.config(name);
+        return name;
       }),
-      printers.defaultPrinter(),
     ]);
-    return { ok: true, printers: list.map(({ name, displayName }) => ({ name, displayName: displayName || name })), defaultName };
+    // known: 前に取得してファイルに残した設定。レンダラーは、取得し直す前にこの設定でプレビューを描く（決定105 の追加）。
+    return {
+      ok: true, printers: list.map(({ name, displayName }) => ({ name, displayName: displayName || name })), defaultName,
+      known: printers.remembered(list.map((printer) => printer.name)),
+    };
   });
   ipcMain.handle('print:printerConfig', async (event, name) => {
     if (!(await knownPrinter(event.sender, name)))

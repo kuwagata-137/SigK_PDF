@@ -11,23 +11,49 @@
     duplex: { supported: true, mode: 'simplex' }, color: { supported: true, value: true }, collate: true, paperSizes: [A4],
   });
 
-  const ctx = { token: 0, ready: Promise.resolve(), hooks: {} };
+  // known: 取得できたプリンターごとの設定（決定105）。印刷画面を開き直した時・プリンターを選び直した時は、まずこの設定でプレビューを描き、
+  // 取得し直した設定が違う時だけ描き直す（取得し直す間［印刷］は待つので、印刷には取得し直した設定を使う）。
+  const ctx = { token: 0, ready: Promise.resolve(), hooks: {}, known: new Map() };
 
   const D = () => root.SigK.printDialog;
   const S = () => root.SigK.printSettings;
   const api = () => root.printAPI;
 
+  const sameConfig = (a, b) => a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b);
+
+  function remember(name, config) {
+    if (typeof name === 'string' && name !== '' && config?.paper && config.ok !== false)
+      ctx.known.set(name, config);
+  }
+
+  // 取得する前の表示: 前に取得した設定があればそれで描き、無ければ「取得しています」を表示する。
+  function showKnown(name) {
+    const known = ctx.known.get(name) ?? null;
+    if (sameConfig(D().getConfig(), known))
+      return;
+    D().setConfig(known);
+    if (known === null)
+      ctx.hooks.onLoading?.();
+    else
+      ctx.hooks.onLoaded?.(false);
+  }
+
   async function loadConfig(name) {
     const mine = (ctx.token += 1);
-    D().setConfig(null);
-    ctx.hooks.onLoading?.();
+    showKnown(name);
+    const shown = D().getConfig();
     let config = null;
     if (name !== null && typeof api()?.printerConfig === 'function')
       config = await Promise.resolve(api().printerConfig(name)).catch(() => null);
     if (mine !== ctx.token)
       return;
-    D().setConfig(config?.paper ? config : FALLBACK);
-    ctx.hooks.onLoaded?.();
+    const next = config?.paper ? config : FALLBACK;
+    remember(name, next);
+    // 前に取得した設定で描いたプレビューと同じなら、描き直さない（見ている用紙の番号も保つ）。
+    if (sameConfig(shown, next))
+      return;
+    D().setConfig(next);
+    ctx.hooks.onLoaded?.(shown !== null);
   }
 
   // 一覧を取得し、覚えているプリンターか、無ければ Windows の既定のプリンターを選ぶ。
@@ -39,11 +65,18 @@
       ctx.hooks.onLoaded?.();
       return;
     }
+    // 開いた時は、前の表示を残さないように設定を一度外してから、前に取得した設定で描く。
     D().setConfig(null);
+    showKnown(D().getState()?.printer ?? null);
     const listed = await Promise.resolve(api().listPrinters()).catch(() => null);
     if (mine !== ctx.token)
       return;
     const printers = listed?.printers ?? [];
+    // 前に起動した時に取得してファイルに残した設定（決定105 の追加）。この起動で取得した設定があれば、そちらを使う。
+    for (const [known, config] of Object.entries(listed?.known ?? {})) {
+      if (!ctx.known.has(known))
+        remember(known, config);
+    }
     D().setPrinters(printers);
     const state = D().getState();
     const keep = printers.some((printer) => printer.name === state.printer);
@@ -76,6 +109,7 @@
     if (result?.ok !== true || result.config?.ok !== true || !result.config.paper || D().getState().printer !== name)
       return;
     D().setState(S().forPrinter(D().getState(), name));
+    remember(name, result.config);
     D().setConfig(result.config);
     ctx.hooks.onLoaded?.();
   }

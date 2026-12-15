@@ -136,6 +136,11 @@
     return applyText('font', id);
   }
 
+  // チェック欄「幅自動調整」（docs/07 決定104 ①）。選択中のテキスト・吹き出しにだけ当て、次に置くテキストの値としては覚えない。
+  function setFitWidth(fit) {
+    return typeof fit === 'boolean' && annotate().getSelection().length > 0 && applyText('fitWidth', fit);
+  }
+
   // 次に置くテキスト（tool が 'callout' なら吹き出し。文字の大きさも持つ）の書式。
   function getNextStyle(tool = 'text') {
     return { ...nextStyles[tool === 'callout' ? 'callout' : 'text'] };
@@ -168,5 +173,5 @@
   }
 
   const SigK = (root.SigK = root.SigK || {});
-  SigK.annotateTextStyle = { setFontSize, setTextFlag, setTextFill, setBorder, setBorderNone, setBorderOn, setBorderWidth, setTextFont, getNextStyle, applyNextStyle, rememberFor };
+  SigK.annotateTextStyle = { setFontSize, setTextFlag, setTextFill, setBorder, setBorderNone, setBorderOn, setBorderWidth, setTextFont, setFitWidth, getNextStyle, applyNextStyle, rememberFor };
 })(typeof window !== 'undefined' ? window : globalThis);
