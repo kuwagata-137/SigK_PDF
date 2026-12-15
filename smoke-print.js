@@ -78,10 +78,12 @@ function printScript(value) {
     window.SigK.printDialog.setPrinters = (list) => { listedAt ??= performance.now(); setPrinters(list); };
     const tOpen = performance.now();
     window.SigK.print.open();
+    // プレビューの表示は、設定の取得（configMs）を待たずに見始める（取得の前に、前回の設定で描くことがあるため。決定105 の追加）。
+    const watching = watchPreview(tOpen);
     const t0 = performance.now();
     await window.SigK.print.whenConfigReady();
     const configMs = Math.round(performance.now() - t0);
-    const firstPreview = await watchPreview(tOpen);
+    const firstPreview = await watching;
     const listMs = listedAt === null ? null : Math.round(listedAt - tOpen);
     const config = window.SigK.printDialog.getConfig();
     const printerCount = $('print-printer').options.length;
