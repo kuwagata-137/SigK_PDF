@@ -98,6 +98,8 @@ const REPORT = `
     mosaic: mosaicReport,
     // 矢印キー移動とドラッグ中の自動スクロール（docs/07 決定103。smoke-annotate-nudge.js の NUDGE_REPORT）。
     nudge: nudgeReport,
+    // 幅自動調整とハンドでのダブルクリック編集（docs/07 決定104。smoke-annotate-fit.js の FIT_REPORT）。
+    fit: fitReport,
     // 右パネルの見た目の行（出している行・色の行の見出し・チップの値・押している線種・太さと不透明度・ヒント）。
     propsRows: {
       shown: ['color', 'fill', 'style', 'width', 'size', 'opacity'].filter((row) => !document.getElementById('props-' + row + '-row').hidden),

@@ -48,6 +48,7 @@
 //   trim: trim-draft: trim-move: untrim: trim-tool fit:   トリミングの操作（smoke-annotate-trim.js の冒頭。spec-4b-6a）
 //   mosaic: mosaic-draft: unmosaic: mosaic-tool mosaic-save   モザイクの操作（smoke-annotate-mosaic.js の冒頭。spec-4b-6b）
 //   nudge: edge-drag:          矢印キー移動とドラッグ中の自動スクロール（smoke-annotate-nudge.js の冒頭。決定103）
+//   fit-width: hand-dblclick   幅自動調整とハンドでのダブルクリック編集（smoke-annotate-fit.js の冒頭。決定104）
 // 各操作のあとに、履歴がいくつ進んだか（historyDelta）を控える。
 //
 // 例: SIGK_SMOKE_ANNOTATE=select:0:2-3,highlight,color:#8ce99a,select:0:5-5,underline,undo,redo,save
@@ -73,6 +74,7 @@ const { ERASE_STATE, ERASE_STEPS, ERASE_REPORT, pixelsIn } = require('./smoke-an
 const { TRIM_STATE, TRIM_STEPS, TRIM_REPORT, inspectBoxes } = require('./smoke-annotate-trim.js');
 const { MOSAIC_STATE, MOSAIC_STEPS, MOSAIC_REPORT, inspectMosaic } = require('./smoke-annotate-mosaic.js');
 const { NUDGE_STEPS, NUDGE_REPORT } = require('./smoke-annotate-nudge.js');
+const { FIT_STEPS, FIT_REPORT } = require('./smoke-annotate-fit.js');
 
 const annotateScript = (target, spec) => `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -152,7 +154,7 @@ ${MOSAIC_STATE}
     const arg = rest.join(':');
     const t0 = performance.now();
     const historyBefore = SigK.pageEdit.getHistoryState().at;
-${STEPS}${STYLE_STEPS}${TRANSFORM_STEPS}${SELECT_STEPS}${TEXT_STEPS}${SHAPE_STEPS}${ERASE_STEPS}${TRIM_STEPS}${MOSAIC_STEPS}${NUDGE_STEPS}
+${STEPS}${STYLE_STEPS}${TRANSFORM_STEPS}${SELECT_STEPS}${TEXT_STEPS}${SHAPE_STEPS}${ERASE_STEPS}${TRIM_STEPS}${MOSAIC_STEPS}${NUDGE_STEPS}${FIT_STEPS}
     applied.push({ step, ms: round(performance.now() - t0), selected: SigK.annotate.getSelected(), count: SigK.annotate.getSelection().length, historyDelta: SigK.pageEdit.getHistoryState().at - historyBefore });
     await wait(120);
   }
@@ -165,6 +167,7 @@ ${ERASE_REPORT}
 ${TRIM_REPORT}
 ${MOSAIC_REPORT}
 ${NUDGE_REPORT}
+${FIT_REPORT}
 ${REPORT}
 })()`;
 

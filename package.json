@@ -90,6 +90,7 @@
       "smoke-annotate-trim.js",
       "smoke-annotate-mosaic.js",
       "smoke-annotate-nudge.js",
+      "smoke-annotate-fit.js",
       "smoke-keys.js",
       "smoke-keys-page.js",
       "smoke-keys-split.js",
