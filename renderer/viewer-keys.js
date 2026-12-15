@@ -167,6 +167,9 @@
     const annotate = root.SigK.annotate;
     if (annotate === undefined || doc.documentElement.getAttribute('data-mode') !== 'annot')
       return false;
+    // 選択中の書き込みを矢印キーで動かす（docs/07 決定103 ①）。何も選択していない時は、今までどおり表示のスクロールに任せる。
+    if (root.SigK.annotateNudge?.handleKey(event) === true)
+      return true;
     if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
       annotate.remove();

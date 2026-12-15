@@ -187,6 +187,8 @@
     root.SigK.annotateNote.init(doc, win);
     root.SigK.annotateTransform.init(doc, win);
     root.SigK.annotatePointer.init(doc, win);
+    // 選択中の書き込みを矢印キーで動かす（docs/07 決定103 ①）。
+    root.SigK.annotateNudge.init(doc, win);
     // 消しゴムの輪のカーソル（spec-4b-5b 確定事項24）。
     root.SigK.annotateErase.init(doc, win);
     root.SigK.annotateTrim.init(doc, win);
