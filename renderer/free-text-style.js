@@ -12,11 +12,12 @@
   //   lineWidth    … 枠線の太さ（枠線があるときだけ。右パネルの太さの行は図形の線とテキストの枠線の両方に当たる。確定事項G5）
   //   font         … フォントの id（版 1.5.0 の③。このパソコンで使えるフォントだけ）。太字は変えない（太字の書体が無いフォントの
   //                  太字は、文字の線を太くして描く。質問 FT3「案B 擬似太字」）
+  //   fitWidth     … チェック欄「幅自動調整」（docs/07 決定104 ①）。true は自動の幅、false は今の中身の幅で固定（下の fitWidthPatch）
   // 太字・斜体・塗り・枠線を今までの形に付けると、新しい書式で測った最長の段落の幅で固定の幅の新しい形に移す（行の並びは
   // 変わらない。確定事項A2）。余白（飾りの有無・枠線の太さ）と斜体の分が変わっても、文字の位置は動かさない（確定事項B5）。
 
   const FLAGS = Object.freeze(['bold', 'italic']);
-  const FIELDS = Object.freeze(['fontSize', ...FLAGS, 'fill', 'border', 'lineWidth', 'font']);
+  const FIELDS = Object.freeze(['fontSize', ...FLAGS, 'fill', 'border', 'lineWidth', 'font', 'fitWidth']);
 
   function metrics() {
     return root.SigK.freeTextMetrics;
@@ -91,6 +92,19 @@
     return stylePatch(entry, { font });
   }
 
+  // 幅自動調整（決定104 ①）の patch。true は自動の幅（全角 12 字で折り返し、箱は最長行に合わせる）、false は今の中身の幅で固定する
+  // （行の並びは変わらない。今までの形は最長の段落の幅）。今までの形（width を持たない）は、箱が最長行に合うので、自動と同じに扱う。
+  function fitWidthPatch(entry, fit) {
+    if (fit === (typeof entry.width !== 'number'))
+      return null;
+    if (fit)
+      return stylePatch(entry, { width: root.SigK.freeTextEntry.WIDTH_AUTO });
+    if (entry.width === undefined)
+      return stylePatch(entry, {});
+    const content = metrics().layoutOfEntry(entry).contentWidth;
+    return stylePatch(entry, { width: metrics().keepFixed(entry, Math.max(entry.fontSize, Math.ceil(content * 100 - 1e-6) / 100)) });
+  }
+
   // 当てる値（updateAnnot に渡す patch）。当てられないか、今と同じなら null。
   function patchFor(field, value, entry) {
     if (!appliesTo(field, entry, value))
@@ -101,6 +115,7 @@
       case 'border': return (entry.borderColor ?? null) === value ? null : stylePatch(entry, borderFields(entry, value));
       case 'lineWidth': return entry.borderWidth === value ? null : stylePatch(entry, { borderWidth: value });
       case 'font': return fontPatch(entry, value);
+      case 'fitWidth': return fitWidthPatch(entry, value);
       default: return (entry[field] === true) === value ? null : stylePatch(entry, { [field]: value });
     }
   }

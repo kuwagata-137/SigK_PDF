@@ -624,6 +624,8 @@ body{
           <div class="props-kinds format-buttons" id="props-format" role="group" aria-label="書式"><button type="button" data-format="bold" data-tip="format.bold" aria-label="太字" aria-pressed="false">B</button><button type="button" data-format="italic" data-tip="format.italic" aria-label="斜体" aria-pressed="false">I</button></div></div>
         <div class="prop" id="props-fill-row" hidden><span class="k">塗りつぶし</span>
           <div class="chip-row"><span class="split"><button type="button" class="split-main" id="props-fill-apply"><span class="ico" aria-hidden="true"></span><span class="bar"></span></button><button type="button" class="chip split-drop" id="props-fill" aria-haspopup="dialog" aria-expanded="false"><span class="caret" aria-hidden="true">▼</span></button></span><span class="cur"><span class="cur-k">現在の色</span><span class="sw"></span><span class="name" id="props-fill-name"></span></span></div></div>
+        <!-- 幅自動調整（docs/07 決定104 ①）。テキスト・吹き出しを選択している時だけ。中身は annotation-fit-row.js。 -->
+        <div class="prop" id="props-fit-width-row" hidden><label class="print-choice keep-ratio"><input type="checkbox" class="props-field" id="props-fit-width">幅自動調整</label></div>
         <div class="prop" id="props-style-row" hidden><span class="k">線種</span><div class="props-kinds" id="props-style" role="group" aria-label="線種"></div></div>
         <!-- テキストの枠線（spec-4b-4a 確定事項G4）。色のチップと同じ作り。枠線なしはラジオボタン「なし」で選ぶ（決定102 ④・質問 SH8 案B）。太さは下の太さの行（枠線の太さ）。 -->
         <div class="prop" id="props-border-row" hidden><span class="k" id="props-border-label">枠線</span>
@@ -1548,6 +1550,7 @@ body{
 <script src="renderer/annotation-style-rows.js"></script>
 <script src="renderer/annotation-hints.js"></script>
 <script src="renderer/annotation-size-row.js"></script>
+<script src="renderer/annotation-fit-row.js"></script>
 <script src="renderer/annotation-angle-row.js"></script>
 <script src="renderer/annotation-bulk-props.js"></script>
 <script src="renderer/annotation-text-rows.js"></script>
