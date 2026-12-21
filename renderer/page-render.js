@@ -621,8 +621,14 @@
         max: layout().renderLimit({ first: range.first, last: range.last, ahead }),
       });
 
+      // 描く範囲から外れたページのうち、描き終えたページの絵は、画素数の上限まで残す（docs/07 決定109。前は全部を手放したので、
+      // スクロールで離れたページへ戻ると白い表示から描き直し、透明のマスクの多いページでは 10 秒前後かかった）。描いている途中の
+      // ページと、上限を超える分（見えている範囲から遠いページ）は、今までどおり手放す。
+      const drawn = [...state.rendered.entries()].filter(([, entry]) => entry.done === true)
+        .map(([index, entry]) => ({ index, pixels: picture().pixelsOf(entry.canvas) }));
+      const kept = layout().keptDrawn({ drawn, targets, first: range.first, last: range.last });
       for (const index of [...state.rendered.keys()]) {
-        if (!targets.includes(index))
+        if (!targets.includes(index) && !kept.includes(index))
           releasePage(index, { cleanup: true });
       }
       // 描く範囲から外れたページには、前の絵を残さない（メモリを抱えないため）。

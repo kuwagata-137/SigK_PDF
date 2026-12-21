@@ -45,7 +45,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 - ライセンス: Apache-2.0
 - 配布元: https://mozilla.github.io/pdf.js/
 
-PDF の描画に用いる。`vendor/pdf.mjs`・`vendor/pdf.worker.mjs`・`vendor/cmaps/`・`vendor/standard_fonts/`・`vendor/wasm/`・`vendor/iccs/` として同梱する。このうち `vendor/wasm/`・`vendor/iccs/`・`vendor/cmaps/`・`vendor/standard_fonts/` は出自の異なるものを含むため、次節に個別に掲げる。
+PDF の描画に用いる。`vendor/pdf.mjs`・`vendor/pdf.worker.mjs`・`vendor/cmaps/`・`vendor/standard_fonts/`・`vendor/wasm/`・`vendor/iccs/` として同梱する。このうち `vendor/wasm/`・`vendor/iccs/`・`vendor/cmaps/`・`vendor/standard_fonts/` は出自の異なるものを含むため、次節に個別に掲げる。`vendor/pdf.mjs` は、配布元のファイルを変更している（模様で塗る処理を、塗る範囲だけを描くようにした。変更の内容は `scripts/pdfjs-paint-region-patch.js`、変更した旨はファイルの先頭に書いてある）。
 
 ```
 

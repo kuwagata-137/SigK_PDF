@@ -34,6 +34,9 @@
   // 低い倍率で描く枚数の頭打ち（spec-4b-7a 確定事項H）。1 枚あたり約 12MB（事前調査 T）。見えているページが 24 枚までなら全部描ける
   // （A4 なら 2560×1400 の窓の見開き 10% まで）。
   const RENDER_CAP = 24;
+  // 描き終えたページの絵を残す画素数の上限（docs/07 決定109。Claude の案）。4,800 万画素（RGBA で約 190 MB）。A3 横の 100%（拡大率
+  // 100% の画面で 1 ページ約 180 万画素）なら 26 ページ分。超える分は、見えている範囲から遠いページの絵から破棄する。
+  const KEEP_DRAWN_PIXELS = 48_000_000;
 
   // 見開き（spec-2-3 確定事項11・12）。組の2枚の間隔は縦の間隔と同じにする。
   // モックで見て、詰めなくても組として読めると判断した。先読みは 1 だと隣の行の
@@ -341,6 +344,23 @@
     return targets;
   }
 
+  // 描く範囲（targets）から外れた、描き終えたページのうち、絵を残すページの番号（docs/07 決定109）。スクロールで離れたページへ戻った
+  // 時に、白い表示から描き直さないため。drawn は描き終えたページ [{ index, pixels }]（描く範囲のページも含む）。描く範囲のページの
+  // 画素数を先に数え、上限（budget）までの残りに、見えている範囲（first〜last）に近い順（同じ距離なら若い番号）で入れる。
+  function keptDrawn({ drawn, targets, first, last, budget = KEEP_DRAWN_PIXELS }) {
+    const wanted = new Set(targets);
+    let room = budget - drawn.filter((page) => wanted.has(page.index)).reduce((sum, page) => sum + page.pixels, 0);
+    const distance = (page) => (page.index < first ? first - page.index : page.index - last);
+    const kept = [];
+    for (const page of drawn.filter((entry) => !wanted.has(entry.index)).sort((a, b) => distance(a) - distance(b) || a.index - b.index)) {
+      if (page.pixels > room)
+        break;
+      room -= page.pixels;
+      kept.push(page.index);
+    }
+    return kept.sort((a, b) => a - b);
+  }
+
   // ページビューの描く枚数の上限。見えている枚数＋前後の先読みにし、MAX_RENDERED より少なくはせず、RENDER_CAP で頭打ちにする
   // （spec-4b-7a 確定事項H1）。高い倍率で大きな canvas を多く持たないよう、固定では上げない。サムネイルは使わない。
   function renderLimit({ first, last, ahead = RENDER_AHEAD }) {
@@ -365,6 +385,22 @@
     if (page === undefined)
       return 0;
     return Math.max(0, page.top - PAGE_MARGIN);
+  }
+
+  // 指定したページを表示域に入れる横のスクロール位置（docs/07 決定108）。見開きで組の幅が表示域より広い時に、右のページが表示域の右外に
+  // 残らないようにする。page は layoutPages の要素、offset は #view-pages の左端の位置（中央寄せの余白）。左右の余白（SIDE_MARGIN）を含めて
+  // 表示域に全部入っていれば、今の位置を返す。入っていなければ、余白を含めたページが表示域より広い時と左外にある時は左端を、
+  // 右外にある時は右端を、表示域の端に合わせる。
+  function scrollLeftForPage({ page, offset = 0, scrollLeft = 0, viewportWidth }) {
+    if (page === undefined || !(viewportWidth > 0))
+      return scrollLeft;
+    const start = Math.max(0, offset + page.left - SIDE_MARGIN);
+    const end = offset + page.left + page.width + SIDE_MARGIN;
+    if (start >= scrollLeft && end <= scrollLeft + viewportWidth)
+      return scrollLeft;
+    if (end - start > viewportWidth || start < scrollLeft)
+      return start;
+    return end - viewportWidth;
   }
 
   // canvas は devicePixelRatio を掛けた実解像度で描く。高 DPI で字が滲まないため。
@@ -408,6 +444,7 @@
     RENDER_AHEAD,
     MAX_RENDERED,
     RENDER_CAP,
+    KEEP_DRAWN_PIXELS,
     MAX_CANVAS_SCALE,
     FACING_GAP,
     FACING_AHEAD,
@@ -436,10 +473,12 @@
     visibleRange,
     currentPageIndex,
     renderTargets,
+    keptDrawn,
     renderLimit,
     renderAhead,
     isFullyVisible,
     scrollTopForPage,
+    scrollLeftForPage,
     renderScale,
     formatZoom,
     parsePageNumber,

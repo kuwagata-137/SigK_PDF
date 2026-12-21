@@ -12,6 +12,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { patchVendoredPdfjs } = require('./pdfjs-paint-region-patch.js');
+
 // 複製するもの。from はパッケージのルートからの相対パス。
 const VENDOR_MANIFEST = [
   { label: 'pdf.js', pkg: 'pdfjs-dist', from: 'build/pdf.mjs', to: 'pdf.mjs', kind: 'file' },
@@ -90,6 +92,9 @@ function runVendorCopy({ rootDir, manifest = VENDOR_MANIFEST, log = () => {} } =
 function main() {
   const rootDir = path.resolve(__dirname, '..');
   const plan = runVendorCopy({ rootDir, log: (line) => console.log(`  ${line}`) });
+  // pdf.js の、模様で塗る処理を差し替える（docs/07 決定110。scripts/pdfjs-paint-region-patch.js）。
+  patchVendoredPdfjs(rootDir);
+  console.log('  pdf.js の模様で塗る処理を差し替えました（vendor/pdf.mjs）。');
   console.log(`同梱ライブラリを ${plan.length} 件複製しました。`);
 }
 
