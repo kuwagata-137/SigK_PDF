@@ -524,7 +524,10 @@
       canvas.width = Math.round(viewport.width);
       canvas.height = Math.round(viewport.height);
       // CPU で描く canvas にする（決定100 ⑤。GPU で描く canvas に何枚も同時に描くと、文字の一部が欠けることがある。page-image.js の software と同じ）。
-      entry.task = page.render({ canvasContext: canvas.getContext('2d', { willReadFrequently: true }), viewport });
+      // ワーカーで描く（pdf-render-client.js。docs/07 決定107）。ワーカーの側でも CPU で描く（cpu）。
+      const params = { canvasContext: canvas.getContext('2d', { willReadFrequently: true }), viewport };
+      const client = root.SigK.pdfRenderClient;
+      entry.task = client === undefined ? page.render(params) : client.render(page, { ...params, doc: source.doc, cpu: true });
       await entry.task.promise;
       // モザイクの下見（spec-4b-6b 確定事項7。塗り方は決定99 ① の mosaic-region.js）。pdf.js の既定の描き方で描いたので、annotationMode は渡さない。
       await root.SigK.mosaicRegion?.paintRegions(el.doc, canvas, page, viewport, state.plan[index]?.mosaic, { track: (task) => { entry.task = task; } });

@@ -45,6 +45,7 @@ const smokeAnnotate = require('./smoke-annotate.js');
 const smokeKeys = require('./smoke-keys.js');
 const smokeDrop = require('./smoke-drop.js');
 const smokePrint = require('./smoke-print.js');
+const smokeScroll = require('./smoke-scroll.js');
 // テキストの書き込みに使えるフォント（版 1.5.0 の③）。初めて聞かれた時に 1 回だけ Windows のフォントを調べる。
 const fontCatalog = require('./font-catalog.js').createFontCatalog();
 
@@ -1755,6 +1756,7 @@ function installSmokeCheck(win, mode) {
       let save = null;
       let sourceChanged = null;
       let abnormal = null;
+      let scroll = null;
       let measure = null;
       let merge = null;
       let split = null;
@@ -1800,6 +1802,11 @@ function installSmokeCheck(win, mode) {
         }
         if (process.env.SIGK_SMOKE_PDF)
           pdf = await win.webContents.executeJavaScript(openPdfScript(path.resolve(process.env.SIGK_SMOKE_PDF)));
+        // スクロールの速さと飛び（smoke-scroll.js。docs/07 決定106。2026-12-21 の不具合「スクロールが 1 ページ飛ぶ」）。
+        if (process.env.SIGK_SMOKE_SCROLL) {
+          scroll = await smokeScroll.run({ win, ...smokeScroll.optionsFromEnv(process.env, (p) => path.resolve(p)) });
+          problems.push(...scroll.problems);
+        }
         if (process.env.SIGK_SMOKE_TABS) {
           const paths = process.env.SIGK_SMOKE_TABS.split(',').map((p) => path.resolve(p.trim()));
           tabs = await win.webContents.executeJavaScript(tabsScript(paths));
@@ -2129,6 +2136,7 @@ function installSmokeCheck(win, mode) {
         save,
         sourceChanged,
         abnormal,
+        scroll,
         measure,
         merge,
         split,

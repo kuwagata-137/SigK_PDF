@@ -1,7 +1,7 @@
 {
   "name": "sigk-pdf",
   "productName": "SigK PDF",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "PDF の閲覧・ページ操作・結合・分割・変換・注釈を1つの画面で行う Windows デスクトップアプリ",
   "author": "kuwagata-137",
   "license": "MIT",
@@ -104,6 +104,9 @@
       "smoke-measure.js",
       "smoke-drop.js",
       "smoke-print.js",
+      "smoke-scroll.js",
+      "smoke-scroll-probe.js",
+      "smoke-scroll-visual.js",
       "worker/**",
       "index.html",
       "renderer/**",
