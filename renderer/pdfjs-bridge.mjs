@@ -23,6 +23,9 @@ const DOCUMENT_OPTIONS = Object.freeze({
   wasmUrl: `${VENDOR}wasm/`,
   iccUrl: `${VENDOR}iccs/`,
   isEvalSupported: false,
+  // 作業用の canvas の作り方（pdf-canvas-factory.js。大きい canvas だけを GPU で描く。docs/07 決定106）。classic スクリプトは
+  // この module より先に走るので、ここでは読み込み済み。読み込めていなければ pdf.js の既定（すべて CPU）のまま。
+  ...(window.SigK?.pdfCanvasFactory === undefined ? {} : { CanvasFactory: window.SigK.pdfCanvasFactory.CanvasFactory }),
 });
 
 const SigK = (window.SigK = window.SigK || {});
