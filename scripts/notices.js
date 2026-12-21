@@ -24,7 +24,8 @@ const BUNDLED = [
     license: 'node_modules/pdfjs-dist/LICENSE',
     note: 'PDF の描画に用いる。`vendor/pdf.mjs`・`vendor/pdf.worker.mjs`・`vendor/cmaps/`・'
       + '`vendor/standard_fonts/`・`vendor/wasm/`・`vendor/iccs/` として同梱する。'
-      + 'このうち `vendor/wasm/`・`vendor/iccs/`・`vendor/cmaps/`・`vendor/standard_fonts/` は出自の異なるものを含むため、次節に個別に掲げる。',
+      + 'このうち `vendor/wasm/`・`vendor/iccs/`・`vendor/cmaps/`・`vendor/standard_fonts/` は出自の異なるものを含むため、次節に個別に掲げる。'
+      + '`vendor/pdf.mjs` は、配布元のファイルを変更している（模様で塗る処理を、塗る範囲だけを描くようにした。変更の内容は `scripts/pdfjs-paint-region-patch.js`、変更した旨はファイルの先頭に書いてある）。',
   },
   {
     pkg: 'pdf-lib',
