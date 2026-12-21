@@ -93,12 +93,19 @@
         return null;
 
       const canvas = newCanvas(viewport);
-      entry.task = page.render({ canvasContext: canvas.getContext('2d'), viewport, annotationMode: annotationMode() });
+      // ワーカーで描く（pdf-render-client.js。docs/07 決定107）。描いている間も画面の処理を止めない。
+      entry.task = renderTo(page, { doc: entry.source?.doc, canvasContext: canvas.getContext('2d'), viewport, annotationMode: annotationMode() });
       await entry.task.promise;
       // モザイクの下見（spec-4b-6b 確定事項7）。表示のみの書き込みは塗らない。塗る色は、範囲だけを描いた小さな canvas から読む
       // （決定99 ①。mosaic-region.js。表示中の大きな canvas から読むと、canvas 全体が CPU のメモリーへ移されて遅かった）。
       await root.SigK.mosaicRegion?.paintRegions(ctx.el().doc, canvas, page, viewport, state.plan[index]?.mosaic, { track: (task) => { entry.task = task; }, annotationMode: annotationMode() });
       return canvas;
+    }
+
+    // ページの絵を描く。ワーカーで描ける時はワーカーで描き（決定107）、描けない環境（jsdom）では今までどおり page.render を呼ぶ。
+    function renderTo(page, params) {
+      const client = root.SigK.pdfRenderClient;
+      return client === undefined ? page.render(params) : client.render(page, params);
     }
 
     // 読み込んだテキストマークアップは pdf.js に描かせず、自前の層で描く

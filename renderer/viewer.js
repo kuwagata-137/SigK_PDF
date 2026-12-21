@@ -826,6 +826,8 @@
   // 畳む口は loadingTask.destroy() だけである（spec-3-3 確定事項25。以前の
   // doc.destroy?.() は何もしておらず、ワーカー側の文書が残っていた）。
   function releaseDocument(doc) {
+    // ページを描くワーカーの文書も閉じる（決定107）。
+    root.SigK.pdfRenderClient?.forget(doc);
     doc?.loadingTask?.destroy?.();
   }
 
@@ -1002,6 +1004,8 @@
   // 読んだ文書を映す（状態を作り直し、ページ・サムネイル・状態の欄を組む）。
   function showOpened({ doc, sizes, locked }, source, untitled) {
     state.doc = doc;
+    // ページを描くワーカーでも、この文書を開き始める（決定107）。
+    root.SigK.pdfRenderClient?.prepare(doc);
     state.file = {
       path: source.path,
       name: source.name,
