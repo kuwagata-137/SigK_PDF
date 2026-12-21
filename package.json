@@ -104,6 +104,8 @@
       "smoke-measure.js",
       "smoke-drop.js",
       "smoke-print.js",
+      "smoke-scroll.js",
+      "smoke-scroll-probe.js",
       "worker/**",
       "index.html",
       "renderer/**",
