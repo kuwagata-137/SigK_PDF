@@ -106,6 +106,7 @@
       "smoke-print.js",
       "smoke-scroll.js",
       "smoke-scroll-probe.js",
+      "smoke-scroll-visual.js",
       "worker/**",
       "index.html",
       "renderer/**",

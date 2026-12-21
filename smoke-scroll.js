@@ -8,9 +8,11 @@
 //   SIGK_SMOKE_SCROLL_SHOT=<PNG の出力先>・SIGK_SMOKE_SCROLL_PAGE=<1 から数えるページ番号> … 100% でそのページへ送り、描き終えるのを待って
 //     画面を PNG に書く（修正の前後で、描いた絵が変わっていないかを比べるため）。
 //   SIGK_SMOKE_SCROLL_PROBE=all|profile:<倍率の名前> … 細かい測定（smoke-scroll-probe.js）。
+//   SIGK_SMOKE_SCROLL_VISUAL=none|will-change[:<倍率の名前>] … 画面のフレームから見た目のスクロール位置を読む測定（smoke-scroll-visual.js）。
 //   SIGK_SMOKE_SCROLL_SIDE=closed … 左パネル（サムネイル）を閉じて流す。SIGK_SMOKE_DPR と合わせて、画面の拡大率ごとに比べられる。
 
 const probe = require('./smoke-scroll-probe.js');
+const visual = require('./smoke-scroll-visual.js');
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -38,6 +40,19 @@ const openScript = (file, side) => `(async () => {
       return task;
     };
     proto.__sigkWrapped = true;
+  }
+  // ワーカーで描く依頼（pdf-render-client.js。決定107）も同じ形で控える。
+  const client = window.SigK.pdfRenderClient;
+  if (client !== undefined && client.__sigkWrapped !== true) {
+    const viaWorker = client.render;
+    client.render = function (page, params) {
+      const started = performance.now();
+      const task = viaWorker.call(this, page, params);
+      const note = (how) => () => window.__sigkRenders.push([page.pageNumber, Math.round(params.viewport.scale * 100) / 100, Math.round(performance.now() - started), how + ':worker']);
+      task.promise.then(note('done'), note('cancel'));
+      return task;
+    };
+    client.__sigkWrapped = true;
   }
   await new Promise((resolve) => setTimeout(resolve, 1500));
   const rect = document.getElementById('view').getBoundingClientRect();
@@ -98,7 +113,7 @@ async function shotRun(ctx, { shot, page }) {
   const started = Date.now();
   // そのページを 100% の倍率（サムネイルより大きい倍率）で描き終えてから 2 秒待つ（最長 120 秒）。透明のマスクの多いページは、描き終えるまで
   // 10 秒を超えることがある。
-  const done = `window.__sigkRenders.some(([number, scale, , how]) => number === ${page} && scale >= 1 && how === 'done')`;
+  const done = `window.__sigkRenders.some(([number, scale, , how]) => number === ${page} && scale >= 1 && how.startsWith('done'))`;
   while (Date.now() - started < 120000 && await ctx.js(done) !== true)
     await wait(250);
   await wait(2000);
@@ -111,12 +126,12 @@ async function shotRun(ctx, { shot, page }) {
 function optionsFromEnv(env, resolve) {
   return {
     file: resolve(env.SIGK_SMOKE_SCROLL), side: env.SIGK_SMOKE_SCROLL_SIDE ?? 'open', settle: Number(env.SIGK_SMOKE_SCROLL_SETTLE) || 350,
-    burst: env.SIGK_SMOKE_SCROLL_BURST ?? null, probe: env.SIGK_SMOKE_SCROLL_PROBE ?? null,
+    burst: env.SIGK_SMOKE_SCROLL_BURST ?? null, visual: env.SIGK_SMOKE_SCROLL_VISUAL ?? null, probe: env.SIGK_SMOKE_SCROLL_PROBE ?? null,
     shot: env.SIGK_SMOKE_SCROLL_SHOT ? resolve(env.SIGK_SMOKE_SCROLL_SHOT) : null, page: Number(env.SIGK_SMOKE_SCROLL_PAGE) || 1,
   };
 }
 
-async function run({ win, file, side = 'open', settle = 350, burst = null, probe: probeSpec = null, shot = null, page = 1 }) {
+async function run({ win, file, side = 'open', settle = 350, burst = null, visual: visualSpec = null, probe: probeSpec = null, shot = null, page = 1 }) {
   const ctx = context(win, settle);
   const problems = [];
   let runs = {};
@@ -134,6 +149,10 @@ async function run({ win, file, side = 'open', settle = 350, burst = null, probe
       runs.shot = await shotRun(ctx, { shot, page });
     if (burst !== null)
       runs[`${burst}.burst`] = await burstRun(ctx, burst);
+    if (visualSpec !== null) {
+      const [variant, setup = 'zoom100'] = visualSpec.split(':');
+      runs[`${setup}.${variant}`] = variant === 'behavior' ? await visual.behaviorRun(ctx) : await visual.run(ctx, { variant, setup });
+    }
     if (probeSpec !== null)
       runs = { ...runs, ...(await probe.run(ctx, probeSpec, Object.keys(SETUPS))) };
   } catch (err) {
