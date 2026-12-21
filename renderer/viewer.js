@@ -590,9 +590,13 @@
 
   // 開いた直後の倍率（spec-7-6 確定事項ZV1・ZV2。spec-1-1 確定事項8 の「幅に合わせる」を改めた）。100% で開く。画像だけは、100% で
   // ページ表示に収まらない（［全体］の倍率が 100% より小さい）ときに［全体］で開く。PDF は大きなページでも 100%。
+  // 見開きでは、組の 2 ページの幅を表示域の幅に合わせる［幅］で開く（docs/07 決定108。ユーザーの指示）。100% で開くと、右のページが
+  // 表示域の右外に隠れて見開きに見えず、スクロールすると偶数ページが飛んで見えた。
   function applyOpeningZoom() {
     if (root.SigK.imageTab?.isImageFile(state.file) === true && fitZoomFor('page') < 1)
       return applyFit('page');
+    if (state.facing)
+      return applyFit('width');
     return setZoom(1);
   }
 
@@ -606,6 +610,9 @@
     state.facing = next;
 
     if (state.doc !== null) {
+      // 見開きにした時は、組の 2 ページの幅を表示域の幅に合わせる（docs/07 決定108。［幅］を選んだ状態にする）。
+      if (next)
+        state.fit = 'width';
       const zoom = state.fit === null ? state.zoom : layout().clampZoom(fitZoomFor(state.fit));
       if (zoom !== state.zoom) {
         // 倍率が変われば canvas の解像度も変わる。飛んでいる描画ごと捨てる（前の絵は残す。setZoom と同じ）。
@@ -650,6 +657,14 @@
       return state.current;
     const target = Math.min(state.sizes.length - 1, Math.max(0, index));
     el.view.scrollTop = layout().scrollTopForPage({ pages: state.layout.pages, index: target });
+    // 見開きでは、移動先のページを横にも表示域に入れる（docs/07 決定108。組の幅が表示域より広い時、右のページは表示域の右外にある）。
+    // 単ページでは、横のスクロール位置を変えない。
+    if (state.facing) {
+      el.view.scrollLeft = layout().scrollLeftForPage({
+        page: state.layout.pages[target], offset: Number.parseFloat(el.pages.style.marginLeft) || 0,
+        scrollLeft: el.view.scrollLeft, viewportWidth: el.view.clientWidth,
+      });
+    }
     state.current = target;
     syncPage();
     render.scheduleUpdate();

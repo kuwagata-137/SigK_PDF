@@ -367,6 +367,22 @@
     return Math.max(0, page.top - PAGE_MARGIN);
   }
 
+  // 指定したページを表示域に入れる横のスクロール位置（docs/07 決定108）。見開きで組の幅が表示域より広い時に、右のページが表示域の右外に
+  // 残らないようにする。page は layoutPages の要素、offset は #view-pages の左端の位置（中央寄せの余白）。左右の余白（SIDE_MARGIN）を含めて
+  // 表示域に全部入っていれば、今の位置を返す。入っていなければ、余白を含めたページが表示域より広い時と左外にある時は左端を、
+  // 右外にある時は右端を、表示域の端に合わせる。
+  function scrollLeftForPage({ page, offset = 0, scrollLeft = 0, viewportWidth }) {
+    if (page === undefined || !(viewportWidth > 0))
+      return scrollLeft;
+    const start = Math.max(0, offset + page.left - SIDE_MARGIN);
+    const end = offset + page.left + page.width + SIDE_MARGIN;
+    if (start >= scrollLeft && end <= scrollLeft + viewportWidth)
+      return scrollLeft;
+    if (end - start > viewportWidth || start < scrollLeft)
+      return start;
+    return end - viewportWidth;
+  }
+
   // canvas は devicePixelRatio を掛けた実解像度で描く。高 DPI で字が滲まないため。
   // 倍率の上限を設けるのは、200MB の文書で canvas がメモリを食い潰さないようにするため。
   function renderScale({ zoom, devicePixelRatio = 1 }) {
@@ -440,6 +456,7 @@
     renderAhead,
     isFullyVisible,
     scrollTopForPage,
+    scrollLeftForPage,
     renderScale,
     formatZoom,
     parsePageNumber,

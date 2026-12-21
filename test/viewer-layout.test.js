@@ -562,3 +562,20 @@ test('renderTargets は見開きの先読み 2 でも同じ規則で動く（確
   assert.equal(layout.FACING_AHEAD, 2);
   assert.deepEqual(layout.renderTargets({ count: 10, first: 2, last: 3, current: 2, ahead: layout.FACING_AHEAD }), [0, 1, 2, 3, 4, 5]);
 });
+
+// 見開きで、組の幅が表示域より広い時に、指定したページを表示域に入れる横のスクロール位置（docs/07 決定108）。
+test('scrollLeftForPage は、表示域の右外にあるページを表示域に入れる', () => {
+  const page = { left: 1604, width: 1588 };
+  // 表示域（幅 1591）より、左右の余白を含めたページ（幅 1636）のほうが広い: ページの左端を余白ぶん空けて表示域の左端に置く。
+  assert.equal(layout.scrollLeftForPage({ page, offset: 0, scrollLeft: 0, viewportWidth: 1591 }), 1604 - layout.SIDE_MARGIN);
+  // 表示域に収まる幅のページ: 右端が入るところまでだけ動かす。
+  const small = { left: 800, width: 600 };
+  assert.equal(layout.scrollLeftForPage({ page: small, offset: 10, scrollLeft: 0, viewportWidth: 1000 }), 10 + 800 + 600 + layout.SIDE_MARGIN - 1000);
+  // 表示域の左外にあるページ: 左端を余白ぶん空けて表示域の左端に置く。
+  assert.equal(layout.scrollLeftForPage({ page: { left: 0, width: 600 }, offset: 10, scrollLeft: 900, viewportWidth: 1000 }), 0);
+});
+
+test('scrollLeftForPage は、表示域に全部入っているページでは横のスクロール位置を変えない', () => {
+  assert.equal(layout.scrollLeftForPage({ page: { left: 100, width: 600 }, offset: 0, scrollLeft: 50, viewportWidth: 1000 }), 50);
+  assert.equal(layout.scrollLeftForPage({ page: undefined, offset: 0, scrollLeft: 50, viewportWidth: 1000 }), 50);
+});

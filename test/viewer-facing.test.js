@@ -100,14 +100,20 @@ test('追従中に切り替えると「幅に合わせる」が2枚基準にな�
   assert.equal(SigK.viewer.getState().zoom, single);
 });
 
-test('追従していなければ倍率は変えず、配置だけを変える', async (t) => {
+// 決定108 で改めた（前は「追従していなければ倍率は変えず、配置だけを変える」）。見開きにした時は、100% のままだと右のページが表示域の
+// 右外に隠れるので、組の 2 ページの幅を表示域の幅に合わせる。単ページへ戻した時は、［幅］のまま 1 ページの幅に合わせる。
+test('見開きにすると、追従していなくても、組の 2 ページの幅に合わせる［幅］になる（決定108）', async (t) => {
   const { document, SigK } = await withOpenDocument(t);
+  const layout = SigK.viewerLayout;
 
   SigK.viewer.setZoom(1);
   SigK.shell.setPageLayout(document, 'facing');
 
-  assert.equal(SigK.viewer.getState().zoom, 1);
-  assert.equal(SigK.viewer.getState().fit, null);
+  assert.equal(SigK.viewer.getState().fit, 'width');
+  assert.equal(SigK.viewer.getState().zoom, layout.fitWidthZoom({
+    pageWidth: A4.width * 2, viewportWidth: DEFAULT_VIEWPORT.width, gap: layout.FACING_GAP,
+  }));
+  assert.equal(document.getElementById('btn-fit-width').classList.contains('active'), true);
   const nodes = [...document.querySelectorAll('.pdf-page')];
   assert.equal(nodes[0].style.top, nodes[1].style.top);
 });
@@ -243,8 +249,9 @@ test('ページ編集のあとも見開きのまま並び直る（確定事項22
   assert.equal(SigK.viewer.getState().facing, true);
 });
 
+// 決定108 で、見開きで開いた直後の倍率を 100% から、組の 2 ページの幅に合わせる［幅］に改めた（下の試験名と確かめる値も改めた）。
 // 決定93 で、開いた直後の倍率を［幅］から 100% に改めた（spec-7-6 確定事項ZV1）。見開きでも 100% で開き、［幅］を押すと 2 枚基準で幅に合わせる。
-test('覚えた見開きで立ち上がり、開いた直後は 100%。［幅］を押すと2枚基準で幅に合わせる（確定事項5・6）', async (t) => {
+test('覚えた見開きで立ち上がり、開いた直後は2枚基準で幅に合わせる［幅］（確定事項5・6。決定108）', async (t) => {
   const shell = await createShell({ ui: { mode: 'view', pageLayout: 'facing', sidePanel: { open: true, width: 240 } } });
   t.after(() => shell.cleanup());
   const { document, SigK, uiCalls } = shell;
@@ -257,11 +264,7 @@ test('覚えた見開きで立ち上がり、開いた直後は 100%。［幅］
 
   await SigK.viewer.open(makeSource());
   await shell.flush();
-  assert.equal(SigK.viewer.getState().zoom, 1);
-  assert.equal(SigK.viewer.getState().fit, null);
   assert.equal(document.getElementById('btn-facing').classList.contains('active'), true);
-
-  click(document, 'btn-fit-width');
   const layout = SigK.viewerLayout;
   assert.equal(SigK.viewer.getState().fit, 'width');
   assert.equal(SigK.viewer.getState().zoom, layout.fitWidthZoom({
@@ -291,4 +294,36 @@ test('見開きはアプリ全体の設定で、タブを移っても変わら�
   assert.equal(SigK.viewer.getState().facing, true);
   const nodes = [...document.querySelectorAll('.pdf-page')];
   assert.equal(nodes[0].style.top, nodes[1].style.top);
+});
+
+// 2026-12-21 の不具合「6 ページ目をサムネイルから選択しても 5 ページ目が表示される」（docs/07 決定108）。見開きで、組の幅が表示域より
+// 広い時（A3 横の文書を 100% で開いた時など）は、右のページが表示域の右外にあり、縦のスクロール位置だけを動かしても表示されなかった。
+test('見開きで組の幅が表示域より広い時、右のページへ移動すると、そのページを表示域に入れる（決定108）', async (t) => {
+  const A3_LANDSCAPE = { width: 1191.12, height: 841.92 };
+  const sizes = Array.from({ length: 7 }, () => A3_LANDSCAPE);
+  const { document, SigK, flush } = await withOpenDocument(t, { sizes });
+  SigK.shell.setPageLayout(document, 'facing');
+  // 見開きにした直後は［幅］（組が表示域に収まる）。100% にして、組の幅を表示域より広くする。
+  SigK.viewer.setZoom(1);
+  await flush();
+  const view = document.getElementById('view');
+  const pages = expectedLayout(SigK, sizes, true).pages;
+  const margin = SigK.viewerLayout.SIDE_MARGIN;
+
+  SigK.viewer.goToPage(5);
+  assert.equal(SigK.viewer.getState().current, 5);
+  assert.equal(view.scrollLeft, pages[5].left - margin);
+
+  // 左のページへ移動すると、左端へ戻る。
+  SigK.viewer.goToPage(4);
+  assert.equal(view.scrollLeft, 0);
+});
+
+test('単ページでは、ページを移動しても横のスクロール位置を変えない（決定108）', async (t) => {
+  const A3_LANDSCAPE = { width: 1191.12, height: 841.92 };
+  const { document, SigK } = await withOpenDocument(t, { sizes: [A3_LANDSCAPE, A3_LANDSCAPE, A3_LANDSCAPE] });
+  const view = document.getElementById('view');
+  view.scrollLeft = 300;
+  SigK.viewer.goToPage(2);
+  assert.equal(view.scrollLeft, 300);
 });
