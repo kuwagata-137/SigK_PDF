@@ -84,24 +84,28 @@ const docs = new Map();
 // job → pdf.js の RenderTask
 const jobs = new Map();
 
+function getDocument(data, options) {
+  return pdfjsLib.getDocument({
+    data,
+    cMapUrl: `${VENDOR}cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${VENDOR}standard_fonts/`,
+    wasmUrl: `${VENDOR}wasm/`,
+    iccUrl: `${VENDOR}iccs/`,
+    isEvalSupported: false,
+    // 対応表・標準フォント・wasm は pdf.js の解析側（pdf.worker.mjs）が取りに行く。既定の判定は document.baseURI を読むので、明示する。
+    useWorkerFetch: true,
+    ownerDocument: fontDocument,
+    CanvasFactory: factoryFor(options.gpu !== false),
+    FilterFactory: NoFilterFactory,
+    enableWebGPU: options.webgpu === true,
+    worker: parserWorker(),
+  });
+}
+
 async function open({ id, data, options = {} }) {
   try {
-    const task = pdfjsLib.getDocument({
-      data,
-      cMapUrl: `${VENDOR}cmaps/`,
-      cMapPacked: true,
-      standardFontDataUrl: `${VENDOR}standard_fonts/`,
-      wasmUrl: `${VENDOR}wasm/`,
-      iccUrl: `${VENDOR}iccs/`,
-      isEvalSupported: false,
-      // 対応表・標準フォント・wasm は pdf.js の解析側（pdf.worker.mjs）が取りに行く。既定の判定は document.baseURI を読むので、明示する。
-      useWorkerFetch: true,
-      ownerDocument: fontDocument,
-      CanvasFactory: factoryFor(options.gpu !== false),
-      FilterFactory: NoFilterFactory,
-      enableWebGPU: options.webgpu === true,
-      worker: parserWorker(),
-    });
+    const task = getDocument(data, options);
     const entry = { task, doc: null, storageHash: null, keys: new Set(), ready: null };
     docs.set(id, entry);
     entry.ready = task.promise.then((doc) => { entry.doc = doc; return doc; });
@@ -165,6 +169,11 @@ async function render(message) {
     self.postMessage({ type: 'failed', job, name: error?.name ?? 'Error', message: String(error?.message ?? error) });
   }
 }
+
+// WebGPU の初期化（約 0.6 秒）と解析用のワーカーの読み込みを、最初の文書を待たずに始める（docs/07 決定111）。文書を開く時に始めると、
+// ファイルを指定して起動した時の 1 ページ目が、その分だけ遅れて表示される。pdf.js は初期化だけを行う入口を公開していないので、
+// 中身の無い文書を開いて始めさせる。開けないのは想定どおりなので、失敗は捨てる（初期化の結果は pdf.js の中に残る）。
+getDocument(new Uint8Array(1), { gpu: false, webgpu: true }).promise.catch(() => {});
 
 self.onmessage = ({ data: message }) => {
   switch (message.type) {
