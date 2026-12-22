@@ -62,6 +62,7 @@
       "pdf-write.js",
       "launch-args.js",
       "launch-batch.js",
+      "startup-scripts.js",
       "default-apps-link.js",
       "printer-xml.js",
       "printer-config.js",

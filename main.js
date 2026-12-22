@@ -37,6 +37,7 @@ const { openDefaultAppsSettings } = require('./default-apps-link.js');
 const { createPrinterConfig } = require('./printer-config.js');
 const { createPrinterConfigStore } = require('./printer-config-store.js');
 const { buildPrintSettings } = require('./print-job-options.js');
+const { createStartupScripts } = require('./startup-scripts.js');
 const { smokeWindowMode } = require('./smoke-window.js');
 const smokeRewrite = require('./smoke-rewrite.js');
 const smokeSplit = require('./smoke-split.js');
@@ -78,6 +79,12 @@ let annotationDetailsSerial = 0;
 // 紙全体の大きさを読む口（spec-4b-6a 確定事項9）。ファイルを丸ごと読むので、注釈の口より長く待つ。
 const PAGE_BOXES_TIMEOUT_MS = 20000;
 let pageBoxesSerial = 0;
+
+// 画面のスクリプトを 1 本に連結して返す（docs/07 決定111）。
+const startupScripts = createStartupScripts({
+  rootDir: ROOT_DIR,
+  onError: (err) => logError({ message: '画面のスクリプトを連結できませんでした', stack: err.stack, context: { where: 'startup-scripts' } }),
+});
 
 let errorLog = null;
 // 記録の受け口（spec-6-1 タスク B）。errorLog ができる前（app ready の前）の分はためておく。
@@ -141,7 +148,7 @@ function createAppProtocolHandler(rootDir) {
       return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 
     try {
-      const body = await fs.promises.readFile(filePath);
+      const body = startupScripts.answer(new URL(request.url).pathname) ?? await fs.promises.readFile(filePath);
       const headers = { 'content-type': contentTypeFor(filePath) };
       // CSP は <meta> と両方に置く。片方の書き漏れで穴が空くのを防ぐ。
       if (path.extname(filePath).toLowerCase() === '.html')
@@ -434,7 +441,7 @@ function registerIpc() {
     platform: process.platform,
   }));
 
-  ipcMain.handle('log:error', (_event, entry) => ({ ok: errorCapture.fromRenderer(entry) }));
+  ipcMain.handle('log:error', (_event, entry) => ({ ok: errorCapture.fromRenderer(startupScripts.restoreEntry(entry)) }));
 
   // レンダラーが購読を始めた合図（確定事項77）。溜めていた要求をここで流す。
   ipcMain.on('shell:ready', () => {
