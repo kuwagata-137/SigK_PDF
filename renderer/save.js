@@ -285,7 +285,6 @@
   // 保存先を開き直す（spec-4-1 確定事項20。spec-1-6 確定事項29 を改めた）。
   // 画面は空にせず、倍率と位置を保ったまま文書だけ差し替える。開き直さないと
   // 2 回目の保存でワーカーが保存先を読んで plan をもう一度当ててしまう。
-  // 読み直せなかったときは従来どおり基準だけを更新する（次の保存で気づける）。
   // 画像のタブを画像として書いたとき（image-save.js）も同じくここを通る（spec-7-1 確定事項B5）。
   // written は書いたときの控え（viewer.editSnapshot）。書いている間に編集していたら、開き直さずに 'edited' を返す（docs/07 決定112 ③）。
   // image は、画像として書いたとき true。
@@ -295,24 +294,31 @@
       await tabs().rename(tabId, { path: target, name });
     const reopened = await reopenSaved(tabId, { path: moved ? target : null, name: moved ? name : null, written });
     const place = { path: moved ? target : null, name: moved ? name : null, signature: result.signature ?? null, written };
-    if (reopened === 'edited') {
+    // 読み直せなかったときも、画面の中身と並びは保存前のものなので、同じく保存前の中身を基準に編集を続ける。印だけを新しくすると、
+    // 次の保存で並べ替えや回転がもう一度当たる（docs/07 決定114 ⑫）。
+    if (reopened === 'edited' || reopened === false) {
       await viewer().keepEditing({ ...place, image });
       tabs()?.render();
     }
-    if (reopened === false)
-      viewer().markSaved(place);
     return reopened;
   }
 
   // 保存できたことを知らせる。edited は、書いている間に加えた変更が未保存で残っているか。
   // backupMissed は、保存はできたが控え（.bak）を今の内容に替えられなかったか（pdf-write.js）。
-  function showSaved(edited, { backupMissed = false } = {}) {
-    if (backupMissed)
-      banner().show('保存しましたが、バックアップファイル（.bak）を更新できませんでした。', { autoHideMs: 0, tone: 'warn' });
-    else if (edited)
-      banner().show('保存しました。保存中に加えた変更はまだ保存していないので、もう一度保存してください。', { autoHideMs: 0, tone: 'warn' });
-    else
+  // backupLeft は、消すはずの前の控えが残ったか（spec-4b-6b 確定事項23）。重なったら、どちらも 1 つの文で知らせる（決定114 ⑨）。
+  function showSaved(edited, { backupMissed = false, backupLeft = false } = {}) {
+    if (!edited && !backupMissed && !backupLeft) {
       banner().show('保存しました。', { autoHideMs: 2500, tone: 'info' });
+      return;
+    }
+    let text = '保存しました。';
+    if (backupLeft)
+      text = '保存しましたが、バックアップファイル（.bak）を削除できませんでした。元の内容が残っているので、手動で削除してください。';
+    else if (backupMissed)
+      text = '保存しましたが、バックアップファイル（.bak）を更新できませんでした。';
+    if (edited)
+      text += '保存中に加えた変更はまだ保存していないので、もう一度保存してください。';
+    banner().show(text, { autoHideMs: 0, tone: 'warn' });
   }
 
   // 保存の1往復。ほかのアプリで書き換えられていたら、開いたときの中身で書き直す（spec-6-1 タスク C。opened-source.js）。
@@ -344,11 +350,6 @@
     }
 
     const edited = (await finishSaved({ tabId, source, target, name, result, written })) === 'edited';
-    // 前の控えを消せなかったら、保存は成功のまま黄色の通知バーで知らせる（spec-4b-6b 確定事項23）。
-    if (result.backupLeft === true) {
-      banner().show('保存しましたが、バックアップファイル（.bak）を削除できませんでした。元の内容が残っているので、手動で削除してください。', { autoHideMs: 0, tone: 'warn' });
-      return edited ? { ...result, edited } : result;
-    }
     // 成功は失敗ではないので赤く塗らない（確定事項6・30、決定48）。通知バーの既定の色は失敗の赤である。
     showSaved(edited, result);
     return edited ? { ...result, edited } : result;
@@ -375,16 +376,17 @@
     const blocked = warnIfUnsaveable();
     if (blocked !== null)
       return { error: blocked };
+    // 保存中に加えた変更を元に戻したあと。中身はファイルと同じなので、書かずに開き直す（docs/07 決定112 ③）。
+    if (!viewer().isDirty() && view.file.writtenSignature !== undefined) {
+      await reopenSaved(activeTab()?.id ?? null, {});
+      return { ok: true, unchanged: true };
+    }
     // 画像のタブは、書き込みを焼き込んで画像として書く（spec-7-1 確定事項B1）。
     if (root.SigK.imageTab?.isImageFile(view.file) === true)
       return root.SigK.imageSave.overwrite({ writePdf: (picked) => writePdf(view, picked) });
     // dirty でなければ何もしない（確定事項24）。押せはするが、書く理由がない。
-    if (!viewer().isDirty()) {
-      // 保存中に加えた変更を元に戻したあと。中身はファイルと同じなので、書かずに開き直す（docs/07 決定112 ③）。
-      if (view.file.writtenSignature !== undefined)
-        await reopenSaved(activeTab()?.id ?? null, {});
+    if (!viewer().isDirty())
       return { ok: true, unchanged: true };
-    }
     // モザイクがあれば、確認を出してページを画像にする（spec-4b-6b 確定事項18・19）。
     const mosaic = await mosaicSave().prepare({ mode: 'overwrite', name: view.file.name });
     if (mosaic.ok !== true)

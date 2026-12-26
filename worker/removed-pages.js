@@ -54,26 +54,41 @@ function createCleaner(doc, { PDFName, PDFDict, PDFArray, PDFRef, PDFNumber }) {
     return value instanceof PDFNumber ? value.asNumber() : undefined;
   }
 
-  function blank(page) {
-    for (const [name] of page.node.entries()) {
+  function blank(dict) {
+    for (const [name] of dict.entries()) {
       if (name !== key('Type'))
-        page.node.delete(name);
+        dict.delete(name);
     }
   }
 
-  return { annotsOf, dropFields, structParentsOf, blank };
+  // 削除したページだけにあった書き込み。ほかの所から参照されていても、本文・値・外観が残らないようにする。
+  function blankAnnots(page, gone) {
+    const annots = resolve(page.node.get(key('Annots')));
+    for (const ref of annots instanceof PDFArray ? annots.asArray() : []) {
+      const annot = resolve(ref);
+      if (gone.has(String(ref)) && annot instanceof PDFDict)
+        blank(annot);
+    }
+  }
+
+  return { annotsOf, dropFields, structParentsOf, blank, blankAnnots };
 }
 
-// removed は削除したページ（PDFPage）、kept は残したページ。
-function eraseRemovedPages(doc, removed, kept, tools) {
+// dropped は削除したページ（PDFPage）、kept は残したページ。ページ木が同じページを 2 回指す PDF では、片方を削除しても辞書は残した
+// ページのものなので、消さない（docs/07 決定114 ③）。
+function eraseRemovedPages(doc, dropped, kept, tools) {
+  const keptNodes = new Set(kept.map((page) => page.node));
+  const removed = dropped.filter((page) => !keptNodes.has(page.node));
   if (removed.length === 0)
     return;
   const cleaner = createCleaner(doc, tools);
   const alive = new Set(kept.flatMap((page) => cleaner.annotsOf(page)));
-  cleaner.dropFields(new Set(removed.flatMap((page) => cleaner.annotsOf(page)).filter((ref) => !alive.has(ref))));
+  const gone = new Set(removed.flatMap((page) => cleaner.annotsOf(page)).filter((ref) => !alive.has(ref)));
+  cleaner.dropFields(gone);
   for (const page of removed) {
-    dropPageFromStructTree(doc, page.ref, cleaner.structParentsOf(page), tools);
-    cleaner.blank(page);
+    dropPageFromStructTree(doc, page.ref, cleaner.structParentsOf(page), tools, gone);
+    cleaner.blankAnnots(page, gone);
+    cleaner.blank(page.node);
   }
 }
 

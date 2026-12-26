@@ -80,7 +80,7 @@ async function applyForExtract(doc, pages, annotations, mosaics = []) {
   const mosaicked = await applyMosaics(doc, mosaics, TOOLS);
   if (mosaicked.ok !== true)
     return mosaicked;
-  const extracted = await extractPages(doc, pages, { PDFDocument, PDFName: TOOLS.PDFName });
+  const extracted = await extractPages(doc, pages, { PDFDocument, PDFName: TOOLS.PDFName, tools: TOOLS });
   if (extracted.ok !== true)
     return extracted;
   rebuildLabels(extracted.doc, pages, labelsBefore, TOOLS);
@@ -96,7 +96,7 @@ async function applyForCopy(doc, pages, inserts, reader, annotations) {
   const annotated = await applyAnnotations(doc, annotations, TOOLS, { fontSource });
   if (annotated.ok !== true)
     return annotated;
-  return extractPages(doc, pages, { PDFDocument, PDFName: TOOLS.PDFName, inserted: prepared.pages });
+  return extractPages(doc, pages, { PDFDocument, PDFName: TOOLS.PDFName, tools: TOOLS, inserted: prepared.pages });
 }
 
 module.exports = { applyForSave, applyForExtract, applyForCopy };

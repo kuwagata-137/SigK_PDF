@@ -232,27 +232,29 @@ function createSettingsStore({ dir, fileName = 'settings.json', onError = () => 
   let current = structuredClone(DEFAULTS);
   // 設定ファイルはあるのに読めなかったか。読めるまでは書かない（既定値で上書きして、履歴と設定を失わないため。docs/07 決定113 ⑦）。
   let unread = false;
-  // 読めない間に変えた値。読めたら重ねる。
-  let changed = {};
+  // 読めない間の変更（今の設定 → 変える値）。読めたら、読んだ設定に順に当て直す。値で持つと、既定値から作った履歴や画面の設定の全体で
+  // 元の値を上書きしてしまう（docs/07 決定114 ⑭）。
+  let changes = [];
 
   // 読めなかった設定を、もう一度読む。使う前と書く前に呼ぶ。
   function recover() {
     if (!unread)
       return;
-    const patch = changed;
+    const waiting = changes;
+    const shown = current;
     load();
     if (unread) {
-      changed = patch;
-      current = mergeDefaults({ ...current, ...patch });
-    } else if (Object.keys(patch).length > 0) {
-      current = mergeDefaults({ ...current, ...patch });
+      changes = waiting;
+      current = shown;
+      return;
     }
+    waiting.forEach(apply);
   }
 
   function load() {
     const failedBefore = unread;
     unread = false;
-    changed = {};
+    changes = [];
     let text;
     try {
       text = fs.readFileSync(filePath, 'utf8');
@@ -284,11 +286,17 @@ function createSettingsStore({ dir, fileName = 'settings.json', onError = () => 
     return current;
   }
 
+  function apply(change) {
+    current = mergeDefaults({ ...current, ...change(current) });
+  }
+
+  // patch は変える値か、今の設定から変える値を返す関数。今の値を元に作るときは関数で渡す。
   function set(patch) {
     recover();
+    const change = typeof patch === 'function' ? patch : () => patch;
     if (unread)
-      changed = { ...changed, ...patch };
-    current = mergeDefaults({ ...current, ...patch });
+      changes.push(change);
+    apply(change);
     return current;
   }
 

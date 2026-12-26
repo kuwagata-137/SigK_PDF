@@ -40,7 +40,7 @@ function validateSelection(plan, pageCount, inserted = []) {
 //
 // inserted を渡せば、plan の { insert } も複製する（帯のページの写し。spec-2-5 確定事項I5）。差し込んだページはページ木に無い実体なので、
 // 複製のあいだだけ source の末尾に足して番号で引き、終わったら外す（source のページ数は変えない）。
-async function extractPages(source, plan, { PDFDocument, PDFName, inserted = [] }) {
+async function extractPages(source, plan, { PDFDocument, PDFName, inserted = [], tools = null }) {
   const pageCount = source.getPageCount();
   const check = validateSelection(plan, pageCount, inserted);
   if (check.ok !== true)
@@ -55,7 +55,7 @@ async function extractPages(source, plan, { PDFDocument, PDFName, inserted = [] 
   const doc = await PDFDocument.create();
   let copied;
   try {
-    copied = await copySelectedPages(doc, source, indices);
+    copied = await copySelectedPages(doc, source, indices, { tools });
   } finally {
     while (source.getPageCount() > pageCount)
       source.removePage(source.getPageCount() - 1);

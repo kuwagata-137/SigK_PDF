@@ -70,7 +70,7 @@ async function copyPdfPage(doc, source, pageIndex, tools) {
   if (index < 0 || index >= source.getPageCount())
     return { error: '差し込む PDF にそのページがありません。' };
 
-  const [page] = await copySelectedPages(doc, source, [index], { clean: (copied) => cleanInsertedPage(copied, tools) });
+  const [page] = await copySelectedPages(doc, source, [index], { clean: (copied) => cleanInsertedPage(copied, tools), tools });
   return { ok: true, page };
 }
 

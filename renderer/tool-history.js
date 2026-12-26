@@ -95,6 +95,9 @@
   function step(direction) {
     const from = direction === 'undo' ? state.done : state.undone;
     const to = direction === 'undo' ? state.undone : state.done;
+    // 読み込みの途中はほかの帯を戻せない（tabs.withActive）。取り出すと記録だけが失われるので、何もしない（docs/07 決定114 ④）。
+    if (from.length > 0 && tabs().isOpening())
+      return false;
     while (from.length > 0) {
       const entry = from.pop();
       const parts = direction === 'undo' ? [...entry.parts].reverse() : entry.parts;

@@ -68,7 +68,7 @@ async function mergeDocuments(entries, tools, { describeLoadFailure = () => '読
     if (sourceLabels !== null)
       anyLabels = true;
 
-    const copied = await copySelectedPages(doc, source, selected.pages, { clean: (page) => cleanInsertedPage(page, tools) });
+    const copied = await copySelectedPages(doc, source, selected.pages, { clean: (page) => cleanInsertedPage(page, tools), tools });
     copied.forEach((page, at) => {
       doc.addPage(page);
       labels.push(sourceLabels?.[selected.pages[at]] ?? '');

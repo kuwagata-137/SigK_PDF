@@ -14,7 +14,14 @@
 
   const NOTE_ENCRYPTED = 'パスワード付き PDF は上書き保存できないので、［上書き保存してから実行］は使用できません。';
 
+  const NOTE_BEHIND = '保存後の内容をまだ読み直していないので、［保存せずに実行］は使用できません。';
+
   const tabs = () => root.SigK.tabs;
+
+  // 映している中身が、保存したファイルより古いか。
+  function isBehind(id) {
+    return tabs().peek(id)?.file?.writtenSignature !== undefined;
+  }
 
   // 止めたときの文。verb は各ツールの「〜を中止しました」と同じ言い方（結合・分割・透かしの追加・フラット化・画像にするの）。
   function changedText(name, verb) {
@@ -66,7 +73,11 @@
     const previous = tabs().activeId();
     const order = tabs().list().map((tab) => tab.id).filter((id) => ids.includes(id));
     for (const id of order) {
-      tabs().activate(id);
+      // 読み込みの途中はタブを映せない。映せないまま保存すると、別のタブを保存する。
+      while (tabs().isOpening())
+        await tabs().whenIdle();
+      if (tabs().activeId() !== id && tabs().activate(id) !== true)
+        return false;
       const result = await root.SigK.save.saveActive();
       // 保存中に編集したら、まだ未保存の変更がある（docs/07 決定112 ③）。
       if (result?.ok !== true || result.edited === true)
@@ -82,13 +93,25 @@
   // （分割で、ページの並べ替え・削除・差し込みを保存していないとき。spec-2-5 確定事項F3・G7）。verb は書き換えで止めたときの文に使う。
   async function confirmUnsaved(tabIds, { canRunUnsaved = () => true, runNote = null, verb = null } = {}) {
     const dirty = (tabIds ?? []).filter((id) => tabs().isDirty(id));
+    // 保存中に編集した帯は、映している中身が保存前のもので、ファイルと違う（viewer.keepEditing）。変更が残っていなければ開き直して
+    // そろえ、残っていれば保存してからだけ実行する（docs/07 決定114 ⑤）。
+    const behind = (tabIds ?? []).filter(isBehind);
+    const stale = behind.filter((id) => !dirty.includes(id));
+    if (stale.length > 0 && !(await saveTabs(stale)))
+      return { go: false, saved: false };
+    const unread = stale.find(isBehind);
+    if (unread !== undefined) {
+      const error = `「${tabs().list().find((tab) => tab.id === unread)?.name ?? ''}」を読み直せなかったので、実行を中止しました。ほかのアプリで使用していないか確認してください。`;
+      root.SigK.viewBanner.show(error);
+      return { go: false, saved: false, error };
+    }
     if (dirty.length === 0)
       return goUnlessChanged(tabIds, verb, false);
     const named = new Map(tabs().list().map((tab) => [tab.id, tab]));
     const entries = dirty.map((id) => ({ name: named.get(id)?.name ?? '', counts: root.SigK.unsavedChanges.count(tabs().peek(id)) }));
     const encrypted = dirty.some((id) => tabs().peek(id)?.file?.encrypted === true);
-    const canRun = dirty.every((id) => canRunUnsaved(id));
-    const notes = [encrypted ? NOTE_ENCRYPTED : null, canRun ? null : runNote].filter((note) => note !== null);
+    const canRun = dirty.every((id) => canRunUnsaved(id) && !isBehind(id));
+    const notes = [encrypted ? NOTE_ENCRYPTED : null, dirty.every((id) => canRunUnsaved(id)) ? null : runNote, dirty.some(isBehind) ? NOTE_BEHIND : null].filter((note) => note !== null);
     const dialog = root.SigK.confirmUnsavedRun;
     const answer = await dialog.ask({ entries, canSave: !encrypted, canRun, note: notes.length === 0 ? null : notes.join('') });
     if (answer === dialog.RUN)

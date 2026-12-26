@@ -193,4 +193,11 @@ function narrowResources(doc, replaced, tools) {
   return { skipped: narrower.skipped() };
 }
 
-module.exports = { narrowResources };
+// pages（まだページ木に入れていない、複製したページ）だけを絞る（copy-pages.js。docs/07 決定114 ①）。
+function narrowPages(doc, pages, tools) {
+  const narrower = createNarrower(doc, tools);
+  for (const page of pages)
+    narrower.narrowPage(page.node, false);
+}
+
+module.exports = { narrowResources, narrowPages };

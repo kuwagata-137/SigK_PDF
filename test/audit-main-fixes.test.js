@@ -48,7 +48,7 @@ test('閉じる前の確認は、聞いている間に重ねて出さない', as
 test('before-quit ではワーカーを止めず、ウインドウを閉じ終えてから止める', () => {
   const before = /app\.on\('before-quit', \(\) => \{([\s\S]*?)\n\}\);/.exec(MAIN)[1];
   assert.doesNotMatch(before, /cancelAll|stopAll/);
-  assert.match(MAIN, /app\.on\('will-quit', \(event\) => \{[\s\S]*?taskRunner\.stopAll\(/);
+  assert.match(MAIN, /app\.on\('will-quit', \(event\) => \{[\s\S]*?taskRunner\?\.stopAll\(/);
 });
 
 function runnerWith(react = () => {}) {

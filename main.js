@@ -120,6 +120,8 @@ let maximizedBeforeFullScreen = null;
 let quitting = false;
 // 画面の中で書き出しが走っているか（PDF→画像。ワーカーを使わないので、画面が知らせてくる）。
 let rendererBusy = false;
+// 画像の書き出し（ワーカーを使わず、この処理で直接書く）のうち、まだ終わっていないもの。終了する前に待つ（docs/07 決定114 ⑪）。
+const imageWrites = new Set();
 let closeGuard = null;
 // 終える前の後始末（走っているワーカーを止め、書きかけの一時ファイルを消す）が済んだか。
 let workersStopped = false;
@@ -561,7 +563,14 @@ function registerIpc() {
   // 書けたら「最後に書き出したフォルダ」として覚える（spec-6-1 確定事項E-6）。
   // 画像のタブの上書き保存は、控え（.bak）と外部変更の照合を options で頼む（spec-7-1 確定事項B1）。
   ipcMain.handle('image:write', async (_event, target, bytes, options = {}) => {
-    const result = await imageIo.write(target, bytes, options);
+    const job = imageIo.write(target, bytes, options);
+    imageWrites.add(job);
+    let result;
+    try {
+      result = await job;
+    } finally {
+      imageWrites.delete(job);
+    }
     if (result?.ok === true)
       preferences.rememberWritten(target);
     return result;
@@ -638,7 +647,7 @@ function registerIpc() {
   ipcMain.handle('preferences:set', async (_event, patch) => ({ ok: true, ...(await preferences.set(patch)) }));
   ipcMain.handle('preferences:openDefaultApps', () => requestDefaultAppsSettings());
   ipcMain.handle('settings:setUi', (_event, patch) => {
-    settings.set(mergeUi(pickUi(settings.get()), patch));
+    settings.set((now) => mergeUi(pickUi(now), patch));
     settings.save();
     return { ok: true, ui: uiForRenderer() };
   });
@@ -712,14 +721,14 @@ function registerIpc() {
   }));
 
   ipcMain.handle('recent:list', () => ({ ok: true, recent: normalizeList(settings.get().recent) }));
-  ipcMain.handle('recent:add', (_event, entry) => updateRecent(addRecent(settings.get().recent, entry)));
-  ipcMain.handle('recent:remove', (_event, filePath) => updateRecent(removeRecent(settings.get().recent, filePath)));
+  ipcMain.handle('recent:add', (_event, entry) => updateRecent((recent) => addRecent(recent, entry)));
+  ipcMain.handle('recent:remove', (_event, filePath) => updateRecent((recent) => removeRecent(recent, filePath)));
 }
 
 // 履歴が変われば、保存とメニューの作り直しを必ず同時に行う。片方だけ更新すると
 // メニューだけ古いまま残る。呼び出し側が忘れないよう、この1本にまとめる。
-function updateRecent(recent) {
-  settings.set({ recent });
+function updateRecent(change) {
+  settings.set((now) => ({ recent: change(now.recent) }));
   settings.save();
   buildAppMenu();
   return { ok: true, recent: normalizeList(settings.get().recent) };
@@ -2290,10 +2299,11 @@ app.on('before-quit', () => {
 
 // ウインドウを閉じ終えた後。残っているワーカーを止め、書きかけの一時ファイルを消すまで待ってから終える。元のファイルは変わらない。
 app.on('will-quit', (event) => {
-  if (workersStopped || taskRunner === null || !taskRunner.hasWork())
+  if (workersStopped || (imageWrites.size === 0 && taskRunner?.hasWork() !== true))
     return;
   event.preventDefault();
-  taskRunner.stopAll({ timeoutMs: 3000 }).then(() => {
+  // 画像は途中で止められないので、書き終わるまで待つ（1 枚分）。
+  Promise.all([taskRunner?.stopAll({ timeoutMs: 3000 }), Promise.allSettled([...imageWrites])]).then(() => {
     workersStopped = true;
     app.quit();
   });

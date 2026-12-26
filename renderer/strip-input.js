@@ -45,7 +45,11 @@
   async function save(tabId) {
     if (!root.SigK.tabs.isDirty(tabId))
       return false;
-    root.SigK.tabs.activate(tabId);
+    // 読み込みの途中は帯を映せない。映せないまま保存すると、別の帯を保存する（docs/07 決定114 ⑩）。
+    while (root.SigK.tabs.isOpening())
+      await root.SigK.tabs.whenIdle();
+    if (root.SigK.tabs.activeId() !== tabId && root.SigK.tabs.activate(tabId) !== true)
+      return false;
     const result = await root.SigK.save.saveActive();
     return result?.ok === true;
   }

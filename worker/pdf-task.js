@@ -73,7 +73,7 @@ async function runInsertPreview(spec, { fsLike = fs } = {}) {
 // kind は 'save'（既定。開いた文書をその場で並べ替える）か 'extract'
 // （選んだページだけを新規文書へ複製する）。違うのは apply の段だけで、
 // 読み・書き・進捗・後始末はすべて同じ経路を通る。
-async function runSave(spec, { fsLike = fs, advance = () => {} } = {}) {
+async function runSave(spec, { fsLike = fs, advance = () => {}, onReplaced = () => {} } = {}) {
   const { kind = 'save', source, pages, inserts = [], annotations = {}, target, makeBackup = false, expect = null, mosaics = [], dropBackup = false,
     copies = {} } = spec ?? {};
   // source が null なのは名前の無い帯（帯のページの写しでできた新しい帯）で、元の中身は copies[sourceCopy] のバイト列（spec-2-5 確定事項I4）。
@@ -123,7 +123,7 @@ async function runSave(spec, { fsLike = fs, advance = () => {} } = {}) {
   }
 
   advance('write');
-  const written = await writeDocument(target, Buffer.from(output), { makeBackup, dropBackup: dropOwnBackup, expect, fsLike });
+  const written = await writeDocument(target, Buffer.from(output), { makeBackup, dropBackup: dropOwnBackup, expect, fsLike, onReplaced });
   if (written.ok !== true)
     return written;
 
@@ -162,7 +162,7 @@ async function runTask(spec, { send = () => {}, fsLike = fs } = {}) {
   else if (isToolKind(spec?.kind))
     result = await TOOL_TASKS[spec.kind](spec, { fsLike, advance: progress });
   else
-    result = await runSave(spec, { fsLike, advance: progress });
+    result = await runSave(spec, { fsLike, advance: progress, onReplaced: () => send({ type: 'replaced' }) });
   return { ...result, ms: Date.now() - started };
 }
 

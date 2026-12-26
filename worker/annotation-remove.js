@@ -30,10 +30,17 @@ function annotsOf(page, context, PDFName) {
 // 共有かもしれない。spec-4-2 確定事項24）。
 function deleteAnnot(context, ref, appearances) {
   const annot = context.lookup(ref);
-  const ap = context.lookup(pick(annot, '/AP'));
-  const normal = pick(ap, '/N');
-  if (typeof normal?.objectNumber === 'number')
-    appearances.push(normal);
+  // 外観の辞書（/AP）・状態ごとの辞書・流れは、どれも間接参照のことがある。
+  const own = new Set();
+  const ap = pick(annot, '/AP');
+  collectRefs(ap, own);
+  collectRefs(context.lookup(ap), own);
+  for (const [, value] of context.lookup(ap)?.entries?.() ?? []) {
+    const states = context.lookup(value);
+    if (typeof states?.entries === 'function')
+      collectRefs(states, own);
+  }
+  appearances.push(...own);
   const popup = pick(annot, '/Popup');
   if (typeof popup?.objectNumber === 'number')
     context.delete(popup);
@@ -58,12 +65,19 @@ function collectRefs(value, into) {
 function dropUnused(context, appearances) {
   if (appearances.length === 0)
     return;
-  const used = new Set();
-  for (const [, value] of context.enumerateIndirectObjects())
-    collectRefs(value, used);
-  for (const ref of appearances) {
-    if (!used.has(ref.toString()))
-      context.delete(ref);
+  // 辞書 → 状態の辞書 → 流れの順に使われなくなるので、消えるものが無くなるまで見直す。
+  let rest = new Set(appearances);
+  for (let before = Infinity; rest.size > 0 && rest.size < before;) {
+    before = rest.size;
+    const used = new Set();
+    for (const [, value] of context.enumerateIndirectObjects())
+      collectRefs(value, used);
+    const unused = new Set([...rest].filter((name) => !used.has(name)));
+    for (const [ref] of context.enumerateIndirectObjects()) {
+      if (unused.has(ref.toString()))
+        context.delete(ref);
+    }
+    rest = new Set([...rest].filter((name) => used.has(name)));
   }
 }
 

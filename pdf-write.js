@@ -132,8 +132,9 @@ async function promote(from, to, fsLike) {
 //                触らないので false（確定事項18）。
 //   dropBackup … モザイクを含む上書き（spec-4b-6b 確定事項23。決定64 ⑧）。控えを作らず、書けたら前からある控えを消す。
 //                消せなければ backupLeft: true を返す（保存は成功のまま）。
+//   onReplaced … 本体を置き換えた直後に呼ぶ。
 //   expect     … 開いたときの signature。渡すと、書く前に照合する。
-async function writeDocument(target, bytes, { makeBackup = false, dropBackup = false, expect = null, fsLike = fs } = {}) {
+async function writeDocument(target, bytes, { makeBackup = false, dropBackup = false, expect = null, fsLike = fs, onReplaced = () => {} } = {}) {
   const temp = tempPathFor(target);
   const current = await readSignature(target, { fsLike });
   const replacing = current !== null;
@@ -162,9 +163,11 @@ async function writeDocument(target, bytes, { makeBackup = false, dropBackup = f
     phase = 'replace';
     await fsLike.promises.rename(temp, target);
 
+    // ここから先で止められても、保存は済んでいる。止めた側（task-runner.js）が「変更していません」と言わないように知らせる。
+    onReplaced();
+    const backupMissed = backup !== null && !(await promote(backupTemp, backup, fsLike));
     const saved = await readSignature(target, { fsLike });
     const backupLeft = replacing && dropBackup ? !(await removeStaleBackup(target, fsLike)) : false;
-    const backupMissed = backup !== null && !(await promote(backupTemp, backup, fsLike));
     return { ok: true, path: target, backup: backupMissed ? null : backup, bytes: bytes.length, signature: saved, backupLeft, backupMissed };
   } catch (error) {
     return { error: describeWriteFailure(error, phase), code: error?.code ?? null, phase };

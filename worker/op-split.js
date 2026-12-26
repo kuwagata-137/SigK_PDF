@@ -42,7 +42,7 @@ async function splitDocument(source, parts, tools, { onPart = async () => ({ ok:
 
   for (const [index, part] of parts.entries()) {
     const doc = await PDFDocument.create();
-    const copied = await copySelectedPages(doc, source, part, { clean: (page) => cleanInsertedPage(page, tools) });
+    const copied = await copySelectedPages(doc, source, part, { clean: (page) => cleanInsertedPage(page, tools), tools });
     copied.forEach((page) => doc.addPage(page));
     if (labels !== null)
       writeLabels(doc, part.map((page) => labels[page] ?? ''), tools);

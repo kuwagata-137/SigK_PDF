@@ -31,7 +31,7 @@ test('writeImage は一時ファイル → rename で書き、バイト数を返
 
   const result = await writeImage(target, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
 
-  assert.deepEqual({ ...result, signature: undefined }, { ok: true, path: target, bytes: 4, signature: undefined, backup: null });
+  assert.deepEqual({ ...result, signature: undefined }, { ok: true, path: target, bytes: 4, signature: undefined, backup: null, backupMissed: false });
   assert.equal(result.signature.size, 4, '書いたあとの印（画像のタブの開き直しに使う。spec-7-1 確定事項B5）');
   assert.deepEqual([...fs.readFileSync(target)], [0x89, 0x50, 0x4e, 0x47]);
   assert.equal(fs.existsSync(tempPathFor(target)), false, '一時ファイルは残らない');

@@ -7,10 +7,12 @@
 // ファイルからは読み取れる。複製のあとに、次の順で取り除く。
 //
 //   1. 注釈の /P を複製したページへ向け直し、入力欄は親から切り離す（見た目に要る値は親から写す）。
-//   2. 今回の複製で増えた、選んでいないページと、選んだページに無い入力欄を null にする。参照だけ残して消すと、あとの編集で同じ番号が
+//   2. 今回の複製で増えた、選んでいないページと、選んだページに無い入力欄と、構造ツリーを null にする。参照だけ残して消すと、あとの編集で同じ番号が
 //      別のものに使われ、リンクがそこを指すので、番号は null で埋めておく。
-//   3. 呼ぶ側の掃除（clean）のあと、複製したページから辿れなくなったものを消す。
-//   4. 残ったレイヤーの表示・非表示を、複製先の文書へ写す（layer-settings.js）。
+//   3. 複製したページの /Resources を、使う名前だけに絞る（resource-narrow.js）。複数のページが 1 つの /Resources を共有する PDF では、
+//      選んでいないページだけが使う画像やフォームも、そこから辿れて残るため（docs/07 決定114 ①）。
+//   4. 呼ぶ側の掃除（clean）のあと、複製したページから辿れなくなったものを消す。
+//   5. 残ったレイヤーの表示・非表示を、複製先の文書へ写す（layer-settings.js）。
 //
 // pdf-lib は require しない。テストは node_modules、配布物は vendor の pdf-lib を使い、型が別になるので、形で見分ける。
 
@@ -18,6 +20,7 @@
 const INHERITED_FIELD_KEYS = new Set(['/FT', '/Ff', '/V', '/DV', '/DA', '/Q', '/DS', '/RV', '/MaxLen', '/Opt', '/TU', '/T']);
 const MAX_FIELD_DEPTH = 64;
 
+const { narrowPages } = require('./resource-narrow.js');
 const { tagLayers, takeCopies, copySettings } = require('./layer-settings.js');
 
 const isRef = (value) => Number.isInteger(value?.objectNumber) && Number.isInteger(value?.generationNumber);
@@ -53,6 +56,13 @@ function isPageLike(context, dict) {
 
 function isField(dict) {
   return has(dict, '/FT') || (has(dict, '/T') && has(dict, '/Kids'));
+}
+
+// 構造ツリーの根と要素（/Type は省ける）。リンクの行き先（/SD）から木の全体が辿れ、ほかのページの読み上げの文字が付いてくる。
+function isStructure(context, dict) {
+  const type = nameOf(context, dict, '/Type');
+  return type === '/StructTreeRoot' || type === '/StructElem'
+    || (type === undefined && has(dict, '/S') && isDict(context.lookup(pick(dict, '/P'))));
 }
 
 function annotationsOf(context, page) {
@@ -106,7 +116,9 @@ function reachableFrom(context, starts) {
       seen.add(key);
       stack.push(context.lookup(value));
     } else if (isArray(value)) {
-      stack.push(...value.asArray());
+      // まとめて引数に渡すと、要素が十数万個の配列で失敗する。
+      for (const item of value.asArray())
+        stack.push(item);
     } else if (isDict(value)) {
       for (const [, item] of value.entries())
         stack.push(item);
@@ -118,8 +130,8 @@ function reachableFrom(context, starts) {
 }
 
 // source の indices のページを doc へ複製し、doc のページ（まだページ木に入れていない）の配列を返す。source は変えない（レイヤーの印は、複製のあいだだけ付ける）。
-// clean(page) は、ページごとの掃除（inserted-annotations.js）。
-async function copySelectedPages(doc, source, indices, { clean = () => {} } = {}) {
+// clean(page) は、ページごとの掃除（inserted-annotations.js）。tools は pdf-io.js の TOOLS（doc と同じ pdf-lib のもの）。
+async function copySelectedPages(doc, source, indices, { clean = () => {}, tools = null } = {}) {
   const context = doc.context;
   const before = context.largestObjectNumber;
   const layers = tagLayers(source);
@@ -136,10 +148,13 @@ async function copySelectedPages(doc, source, indices, { clean = () => {} } = {}
   for (const [ref, value] of added()) {
     if (own.has(ref.toString()) || !isDict(value) || kept.has(value))
       continue;
-    if (isPageLike(context, value) || isField(value))
+    if (isPageLike(context, value) || isField(value) || isStructure(context, value))
       context.assign(ref, context.obj(null));
   }
 
+  // 全部のページを選んだときは、残って困るものが無いので絞らない（内容の流れをほどく時間がかかる）。
+  if (typeof tools?.decodePDFRawStream === 'function' && new Set(indices).size < source.getPageCount())
+    narrowPages(doc, pages, tools);
   for (const page of pages)
     clean(page);
 

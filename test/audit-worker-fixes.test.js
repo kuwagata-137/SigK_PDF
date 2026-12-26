@@ -128,7 +128,7 @@ async function layered(file) {
     const [shown, hidden, other] = ['shown', 'hidden', 'other'].map((name) => context.register(context.obj({ Type: 'OCG', Name: PDFString.of(name) })));
     pages[0].node.set(N('Resources'), context.obj({ Properties: { A: shown, B: hidden } }));
     pages[1].node.set(N('Resources'), context.obj({ Properties: { C: other } }));
-    pages.forEach((page) => page.node.set(N('Contents'), stream('/OC /A BDC EMC')));
+    pages.forEach((page, index) => page.node.set(N('Contents'), stream(['/OC /A BDC EMC /OC /B BDC EMC', '/OC /C BDC EMC'][index])));
     doc.catalog.set(N('OCProperties'), context.obj({
       OCGs: [shown, hidden, other], D: { OFF: [hidden, other], Order: [PDFString.of('group'), [shown, hidden], other], Locked: [hidden] },
     }));

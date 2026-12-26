@@ -20,6 +20,9 @@
   let el = null;
   // 開いている間の答え待ち。二重に開かないよう1つだけ持つ。
   let pending = null;
+  // 答え待ちから保存まで、まだ終わっていないもの（askAndSave）。終了の確認は、これが片付いてから始める。
+  const asking = new Set();
+  let quitting = null;
 
   function finish(answer) {
     if (pending === null)
@@ -54,18 +57,19 @@
   //
   // ダイアログを組み立てられない環境（要素が無い）では、確認できないまま
   // 編集を捨てるより「閉じない」ほうが安全なので cancel を返す。
-  function ask({ name = null } = {}) {
+  function ask({ name = null, id = null } = {}) {
     if (el === null)
       return Promise.resolve(CANCEL);
-    // すでに聞いている最中なら、その答えに相乗りする。
+    // 同じタブについて聞いている最中なら、その答えに相乗りする。別のタブなら、答えが出てから改めて聞く（docs/07 決定114 ②。前は
+    // 別のタブの答えにも相乗りし、聞いていないタブの変更を捨てていた）。
     if (pending !== null)
-      return pending.promise;
+      return pending.id === id ? pending.promise : pending.promise.then(() => ask({ name, id }));
 
     el.text.textContent = name === null || name === undefined
       ? '編集内容は保存されていません。'
       : `${name} の編集内容は保存されていません。`;
 
-    pending = Promise.withResolvers();
+    pending = { ...Promise.withResolvers(), id };
     openDialog();
     // 既定のフォーカスは安全側（キャンセル）に置く（docs/04 第7章・確定事項32）。
     el.cancel.focus?.();
@@ -78,8 +82,16 @@
   //
   // id は閉じるタブ。聞いている間に別の保存が終わると、そのタブが前に出る（save.js の reopenSaved）ので、保存する前に id のタブを
   // 映し直す。保存したあとも未保存なら（保存中に編集した・保存できなかった）閉じない（docs/07 決定112 ③）。
-  async function askAndSave({ name = null, id = null } = {}) {
-    const answer = await ask({ name });
+  function askAndSave(target) {
+    const job = settleTab(target);
+    asking.add(job);
+    const done = () => asking.delete(job);
+    job.then(done, done);
+    return job;
+  }
+
+  async function settleTab({ name = null, id = null } = {}) {
+    const answer = await ask({ name, id });
     if (answer === CANCEL)
       return false;
     if (answer === DISCARD)
@@ -105,14 +117,20 @@
   // 聞く前にそのタブへ切り替えるのは、何について聞かれているのかを
   // 画面でも分かるようにするためと、保存が「いま映しているタブ」を対象に
   // するためである。
-  async function askAll() {
+  function askAll() {
+    // 確認の途中でもう一度閉じようとしても、同じ確認の続きとして扱う。
+    quitting ??= askEach().finally(() => { quitting = null; });
+    return quitting;
+  }
+
+  async function askEach() {
     const tabs = root.SigK.tabs;
     if (tabs === undefined)
       return true;
 
-    // 読み込みの途中はタブを映せないので、終わるのを待つ（docs/07 決定112 ④）。
-    while (tabs.isOpening())
-      await tabs.whenIdle();
+    // 閉じるタブの確認（とその保存）が残っていれば、先に答えてもらう。読み込みの途中もタブを映せないので、終わるのを待つ（決定112 ④）。
+    while (asking.size > 0 || tabs.isOpening())
+      await (asking.size > 0 ? Promise.allSettled([...asking]) : tabs.whenIdle());
     for (const info of tabs.list()) {
       if (!tabs.isDirty(info.id))
         continue;
