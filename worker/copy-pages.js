@@ -7,7 +7,7 @@
 // ファイルからは読み取れる。複製のあとに、次の順で取り除く。
 //
 //   1. 注釈の /P を複製したページへ向け直し、入力欄は親から切り離す（見た目に要る値は親から写す）。
-//   2. 今回の複製で増えた、選んでいないページと、選んだページに無い入力欄と、構造ツリーを null にする。参照だけ残して消すと、あとの編集で同じ番号が
+//   2. 今回の複製で増えた、選んでいないページと、選んだページに無い入力欄・書き込みと、構造ツリーを null にする。参照だけ残して消すと、あとの編集で同じ番号が
 //      別のものに使われ、リンクがそこを指すので、番号は null で埋めておく。
 //   3. 複製したページの /Resources を、使う名前だけに絞る（resource-narrow.js）。複数のページが 1 つの /Resources を共有する PDF では、
 //      選んでいないページだけが使う画像やフォームも、そこから辿れて残るため（docs/07 決定114 ①）。
@@ -61,8 +61,24 @@ function isField(dict) {
 // 構造ツリーの根と要素（/Type は省ける）。リンクの行き先（/SD）から木の全体が辿れ、ほかのページの読み上げの文字が付いてくる。
 function isStructure(context, dict) {
   const type = nameOf(context, dict, '/Type');
-  return type === '/StructTreeRoot' || type === '/StructElem'
-    || (type === undefined && has(dict, '/S') && isDict(context.lookup(pick(dict, '/P'))));
+  if (type !== undefined)
+    return type === '/StructTreeRoot' || type === '/StructElem';
+  // /S と /P は、動画や音声の再生の辞書（Rendition）にもある（決定115 ③）。親をたどって構造ツリーに着くものだけを要素とみなす。
+  const seen = new Set();
+  for (let node = dict; isDict(node) && !seen.has(node); node = context.lookup(pick(node, '/P'))) {
+    seen.add(node);
+    const own = nameOf(context, node, '/Type');
+    if (own !== undefined)
+      return own === '/StructTreeRoot' || own === '/StructElem';
+    if (!has(node, '/S'))
+      return false;
+  }
+  return false;
+}
+
+// 書き込みの辞書か。選んだページに無いものは、表示を切り替えるリンク（/Hide）などから辿れるほかのページのもの（決定115 ④）。
+function isAnnotation(dict) {
+  return has(dict, '/Subtype') && has(dict, '/Rect');
 }
 
 function annotationsOf(context, page) {
@@ -99,6 +115,12 @@ function settleAnnotations(context, pages) {
         annot.set(owner[0], page.ref);
       if (nameOf(context, annot, '/Subtype') === '/Widget')
         detachField(context, annot);
+      // ページの /Annots に並んでいないポップアップと返信先も、その書き込みの一部として残す。
+      for (const key of ['/Popup', '/IRT']) {
+        const partner = context.lookup(pick(annot, key));
+        if (isDict(partner))
+          kept.add(partner);
+      }
     }
   }
   return kept;
@@ -145,12 +167,11 @@ async function copySelectedPages(doc, source, indices, { clean = () => {}, tools
 
   const own = new Set(pages.map((page) => page.ref.toString()));
   const kept = settleAnnotations(context, pages);
-  for (const [ref, value] of added()) {
-    if (own.has(ref.toString()) || !isDict(value) || kept.has(value))
-      continue;
-    if (isPageLike(context, value) || isField(value) || isStructure(context, value))
-      context.assign(ref, context.obj(null));
-  }
+  // 構造ツリーの要素は親をたどって見分けるので、先に全部選んでから null にする。
+  const unwanted = added().filter(([ref, value]) => !own.has(ref.toString()) && isDict(value) && !kept.has(value)
+    && (isPageLike(context, value) || isField(value) || isAnnotation(value) || isStructure(context, value)));
+  for (const [ref] of unwanted)
+    context.assign(ref, context.obj(null));
 
   // 全部のページを選んだときは、残って困るものが無いので絞らない（内容の流れをほどく時間がかかる）。
   if (typeof tools?.decodePDFRawStream === 'function' && new Set(indices).size < source.getPageCount())

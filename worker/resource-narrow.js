@@ -105,13 +105,14 @@ function createNarrower(doc, tools) {
   }
 
   // owner（ページ・フォーム・模様・Type3・外観）の /Resources を絞る。1 度だけ。resources を渡せばそれを使う（ページが受け継ぐ分）。
+  // extra は、流れのほかに使う名前。null（読み取れなかった）なら絞らない。
   function narrow(owner, resources, extra = new Set()) {
     const dict = dictOf(owner);
     if (dict === null || done.has(dict) || !(resources instanceof PDFDict))
       return;
     done.add(dict);
     const names = namesOf(owner);
-    const copy = names === null ? null : narrowedCopy(resources, new Set([...names, ...extra]));
+    const copy = names === null || extra === null ? null : narrowedCopy(resources, new Set([...names, ...extra]));
     if (copy === null)
       skipped += 1;
     dict.set(key('Resources'), copy ?? resources);
@@ -155,14 +156,16 @@ function createNarrower(doc, tools) {
 
   // 1 ページ。replaced（画像に差し替えたページ）は外観だけ絞る。/Resources を持たない外観は、ページの /Resources の名前に足す。
   function narrowPage(page, replaced) {
-    const extra = new Set();
+    let extra = new Set();
     for (const stream of appearancesOf(page)) {
       if (stream.dict.has(key('Resources'))) {
         narrowOwn(stream);
         continue;
       }
       const names = namesOf(stream);
-      for (const name of names ?? [])
+      if (names === null)
+        extra = null;
+      for (const name of extra === null ? [] : names)
         extra.add(name);
     }
     if (!replaced)

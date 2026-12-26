@@ -1,12 +1,13 @@
 'use strict';
 
-// 2 回目の監査（3 体）で見つかった不具合の再発を防ぐ試験（docs/07 決定114）。
+// 2 回目の監査（3 体）で見つかった不具合の再発を防ぐ試験（docs/07 決定114・決定115）。
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { EventEmitter } = require('node:events');
 
 const { PDFDocument, PDFName, PDFString, PDFRawStream, decodePDFRawStream } = require('pdf-lib');
@@ -142,6 +143,7 @@ function stoppedRunner(files) {
 test('本体を置き換えた直後に中止すると、元の内容をバックアップファイルに残し、保存できたことを返す', async (t) => {
   const file = workspace(t);
   const target = file('a.pdf');
+  fs.writeFileSync(target, 'OLDER');
   const { runner, stopped } = stoppedRunner(() => {
     fs.writeFileSync(target, 'NEW');
     fs.writeFileSync(backupTempPathFor(target), 'OLD');
@@ -188,6 +190,28 @@ test('置き換える前に中止したら、書きかけを消し、前のバ�
   assert.deepEqual(await saving, { canceled: true });
   assert.deepEqual(fs.readdirSync(path.dirname(target)).sort(), ['a.pdf', 'a.pdf.bak']);
   assert.equal(fs.readFileSync(backupPathFor(target), 'utf8'), 'BEFORE');
+});
+
+test('前に強制終了したときの控えの写しが残っていても、置き換えていない保存を「保存できた」にせず、写しと前の控えを変えない', async (t) => {
+  for (const how of ['error', 'cancel']) {
+    const file = workspace(t);
+    const target = file('a.pdf');
+    fs.writeFileSync(target, 'NOW');
+    fs.writeFileSync(backupPathFor(target), 'BEFORE');
+    fs.writeFileSync(backupTempPathFor(target), 'STALE');
+    const { runner, stopped } = stoppedRunner((child) => {
+      if (how === 'error')
+        child.emit('message', { type: 'done', result: { error: '読み取り専用' } });
+    });
+    const saving = runner.run('s', { kind: 'save', target, makeBackup: true, pages: [{}] });
+    await stopped;
+    runner.cancel('s');
+    assert.deepEqual(await saving, how === 'error' ? { error: '読み取り専用' } : { canceled: true });
+    assert.equal(fs.readFileSync(target, 'utf8'), 'NOW');
+    assert.equal(fs.readFileSync(backupPathFor(target), 'utf8'), 'BEFORE');
+    if (how === 'error')
+      assert.equal(fs.readFileSync(backupTempPathFor(target), 'utf8'), 'STALE');
+  }
 });
 
 test('本体を置き換えた直後に、そのことを知らせる', async (t) => {
@@ -276,17 +300,106 @@ test('外観の辞書が間接参照でも、削除した書き込みの外観�
   const doc = await PDFDocument.create();
   const { context } = doc;
   const page = doc.addPage([200, 200]);
-  const look = (text) => context.register(context.flateStream(text, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 9, 9] }));
-  const states = context.register(context.obj({ On: look('% GONELOOK') }));
+  const look = (text, extra) => context.register(context.flateStream(text, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 9, 9], ...extra }));
+  const common = look('% STAYCOMMON');
+  const inner = { Resources: { XObject: { I: look('% GONEINNER'), C: common } } };
+  const states = context.register(context.obj({ On: look('% GONELOOK', inner) }));
   const stamp = (ap) => context.register(context.obj({ Type: 'Annot', Subtype: 'Stamp', Rect: [0, 0, 9, 9], AS: 'On', AP: ap }));
-  const refs = [stamp(context.register(context.obj({ N: states }))), stamp(context.obj({ N: look('% STAYLOOK') }))];
+  const refs = [stamp(context.register(context.obj({ N: states }))), stamp(context.obj({ N: look('% STAYLOOK', { Resources: { XObject: { C: common } } }) }))];
   page.node.set(N('Annots'), context.obj(refs));
   fs.writeFileSync(file('in.pdf'), await doc.save({ useObjectStreams: false }));
   const result = await runTask({ kind: 'save', source: file('in.pdf'), target: file('out.pdf'), pages: [{ src: 0, rotate: 0 }], annotations: { add: [], remove: [`${refs[0].objectNumber}R`] } });
   assert.equal(result.ok, true, result.error);
   const text = await contentsOf(file('out.pdf'));
-  assert.doesNotMatch(text, /GONELOOK/);
+  assert.doesNotMatch(text, /GONELOOK|GONEINNER/);
   assert.match(text, /STAYLOOK/);
+  assert.match(text, /STAYCOMMON/, '残した書き込みも使う分は消さない');
+});
+
+test('差分符号（Predictor）で圧縮したページを抽出しても、使っている図とフォントが残り、ほかのページの分は残らない', async (t) => {
+  const file = workspace(t);
+  for (const [predictor, kind] of [[12, 2], [15, 4], [15, 3], [11, 1], [2, null]]) {
+    const doc = await PDFDocument.create();
+    const { context } = doc;
+    const pages = [doc.addPage([200, 200]), doc.addPage([200, 200])];
+    const form = (text) => context.register(context.flateStream(text, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 9, 9] }));
+    const resources = context.register(context.obj({ XObject: { A: form('% USEDFORM'), B: form('% OTHERFORM') } }));
+    pages.forEach((page, index) => {
+      const plain = Buffer.from(`q 1 0 0 1 20 100 cm /${'AB'[index]} Do Q  `.padEnd(40));
+      page.node.set(N('Resources'), resources);
+      page.node.set(N('Contents'), context.register(context.stream(zlib.deflateSync(encode(plain, 8, kind)), { Filter: ['FlateDecode'], DecodeParms: [{ Predictor: predictor, Columns: 8 }] })));
+    });
+    fs.writeFileSync(file('in.pdf'), await doc.save());
+    const result = await runTask(SPECS.extract(file('in.pdf'), file('out.pdf')));
+    assert.equal(result.ok, true, result.error);
+    const text = await contentsOf(file('out.pdf'));
+    assert.match(text, /USEDFORM/, `Predictor ${predictor}・種類 ${kind}`);
+    assert.doesNotMatch(text, /OTHERFORM/);
+  }
+});
+
+// PNG の種類 kind で差分を取る（null は TIFF の Predictor 2）。
+function encode(plain, columns, kind) {
+  const rows = [];
+  for (let from = 0; from < plain.length; from += columns) {
+    const at = (index, up) => (index < 0 || from - up < 0 ? 0 : plain[from - up + index]);
+    const row = Array.from({ length: columns }, (_unused, index) => {
+      const [left, up, corner] = [at(index - 1, 0), at(index, columns), at(index - 1, columns)];
+      const guess = left + up - corner;
+      const nearest = [left, up, corner].reduce((best, value) => (Math.abs(guess - value) < Math.abs(guess - best) ? value : best));
+      return (plain[from + index] - [0, left, up, (left + up) >> 1, nearest][kind ?? 1]) & 255;
+    });
+    rows.push(...(kind === null ? [] : [kind]), ...row);
+  }
+  return Buffer.from(rows);
+}
+
+test('抽出で、ほかのページの書き込みの本文は残らず、再生の辞書とポップアップは残る', async (t) => {
+  const file = workspace(t);
+  const doc = await PDFDocument.create();
+  const { context } = doc;
+  const pages = [doc.addPage([200, 200]), doc.addPage([200, 200])];
+  const annot = (extra) => context.register(context.obj({ Type: 'Annot', Rect: [0, 0, 9, 9], ...extra }));
+  const other = annot({ Subtype: 'FreeText', Contents: PDFString.of('OTHERNOTE') });
+  pages[1].node.set(N('Annots'), context.obj([other]));
+  const rendition = context.register(context.obj({ S: 'MR', C: { S: 'MCD', D: PDFString.of('CLIP') }, P: { MH: { C: true } } }));
+  pages[0].node.set(N('Annots'), context.obj([
+    annot({ Subtype: 'Link', A: { S: 'Hide', T: other } }), annot({ Subtype: 'Screen', A: { S: 'Rendition', R: rendition, OP: 0 } }),
+    annot({ Subtype: 'Text', Contents: PDFString.of('OWNNOTE'), Popup: annot({ Subtype: 'Popup', Contents: PDFString.of('OWNPOPUP') }) }),
+  ]));
+  fs.writeFileSync(file('in.pdf'), await doc.save());
+  const result = await runTask(SPECS.extract(file('in.pdf'), file('out.pdf')));
+  assert.equal(result.ok, true, result.error);
+  const text = await everythingIn(file('out.pdf'));
+  assert.doesNotMatch(text, /OTHERNOTE/);
+  for (const word of [/CLIP/, /OWNNOTE/, /OWNPOPUP/])
+    assert.match(text, word);
+});
+
+test('同じ圧縮データを何本もの帯が指す TIFF は、途中で断る', () => {
+  const rows = 40;
+  const packed = zlib.deflateSync(Buffer.alloc(50 * 1000 * 1000));
+  const tags = [[256, 16], [257, rows], [258, 8], [259, 8], [262, 1], [273, 0, rows], [277, 1], [278, 1], [279, 0, rows]];
+  const lists = 8 + 2 + tags.length * 12 + 4;
+  const data = lists + rows * 8;
+  const bytes = Buffer.alloc(data + packed.length);
+  bytes.write('II', 0);
+  bytes.writeUInt16LE(42, 2);
+  bytes.writeUInt32LE(8, 4);
+  bytes.writeUInt16LE(tags.length, 8);
+  tags.forEach(([tag, value, count = 1], index) => {
+    const at = 10 + index * 12;
+    bytes.writeUInt16LE(tag, at);
+    bytes.writeUInt16LE(4, at + 2);
+    bytes.writeUInt32LE(count, at + 4);
+    bytes.writeUInt32LE({ 273: lists, 279: lists + rows * 4 }[tag] ?? value, at + 8);
+  });
+  for (let index = 0; index < rows; index += 1) {
+    bytes.writeUInt32LE(data, lists + index * 4);
+    bytes.writeUInt32LE(packed.length, lists + (rows + index) * 4);
+  }
+  packed.copy(bytes, data);
+  assert.match(decodeTiff(bytes).error, /読み込めませんでした/);
 });
 
 test('設定ファイルを読めない間の変更は、読めたときの設定に当て直し、履歴と作成者名を失わない', (t) => {

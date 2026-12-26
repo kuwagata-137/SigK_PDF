@@ -22,9 +22,19 @@ const NO_SUCH_PAGE = '差し込む画像にそのページがありません。'
 
 let utif = null;
 
+// 伸長してよい残りのバイト数。1 本ごとの大きさは確かめられないので（壊れかけでも読める画像を断らないため）、1 枚の合計で止める。
+// 小さなファイルでも、同じ圧縮データを何本もの帯が指すと、伸長がいつまでも終わらない（docs/07 決定115 ⑥）。
+const INFLATE_MARGIN = 64 * 1000 * 1000;
+let inflateLeft = 0;
+
+function inflate(source) {
+  const out = zlib.inflateSync(source, { maxOutputLength: Math.max(1, inflateLeft) });
+  inflateLeft -= out.length;
+  return new Uint8Array(out);
+}
+
 function loadUtif() {
   if (utif === null) {
-    const inflate = (source) => new Uint8Array(zlib.inflateSync(source));
     utif = loadCommonJs(path.join(__dirname, '..', 'vendor', 'utif.js'), { overrides: { pako: { inflate } } });
   }
   return utif;
@@ -152,6 +162,16 @@ function frameCountOf(bytes) {
   return read.ok === true ? read.pages.length : 0;
 }
 
+// 伸長したあとの大きさ（タイルは端の余りを含む）。
+function decodedLength(img) {
+  const bits = (img.t258?.[0] ?? 1) * (img.t277?.[0] ?? img.t258?.length ?? 1);
+  const [width, height] = [img.t256?.[0] ?? 0, img.t257?.[0] ?? 0];
+  if (!Array.isArray(img.t324))
+    return Math.ceil(width * bits / 8) * height;
+  const [tileWidth, tileHeight] = [img.t322[0], img.t323[0]];
+  return Math.ceil(width / tileWidth) * Math.ceil(height / tileHeight) * Math.ceil(tileWidth * bits / 8) * tileHeight;
+}
+
 function decodeTiff(bytes, { frame = 0 } = {}) {
   const read = readTiffDirectory(bytes);
   if (read.ok !== true)
@@ -171,6 +191,11 @@ function decodeTiff(bytes, { frame = 0 } = {}) {
   const rows = img.t278?.[0];
   if (rows !== undefined && !(rows > 0 && rows <= img.t257?.[0]))
     img.t278 = [img.t257?.[0]];
+  const lengths = img.t324 === undefined ? img.t279 : img.t325;
+  // 帯やタイルが指す長さの合計は、ふつうファイルの大きさを超えない。空白のタイルの使い回しは許す。
+  if (Array.isArray(lengths) && lengths.reduce((sum, length) => sum + length, 0) > bytes.length * 4 + INFLATE_MARGIN)
+    return { error: BROKEN };
+  inflateLeft = decodedLength(img) * 2 + INFLATE_MARGIN;
   try {
     if (Array.isArray(img.t324))
       decodeTiles(arrayBufferOf(bytes), img);

@@ -33,12 +33,28 @@ function deleteAnnot(context, ref, appearances) {
   // 外観の辞書（/AP）・状態ごとの辞書・流れは、どれも間接参照のことがある。
   const own = new Set();
   const ap = pick(annot, '/AP');
-  collectRefs(ap, own);
-  collectRefs(context.lookup(ap), own);
-  for (const [, value] of context.lookup(ap)?.entries?.() ?? []) {
-    const states = context.lookup(value);
-    if (typeof states?.entries === 'function')
-      collectRefs(states, own);
+  const take = (value) => {
+    if (typeof value?.objectNumber !== 'number')
+      return value;
+    own.add(value.toString());
+    return context.lookup(value);
+  };
+  // 外観の流れと、その中で使うフォーム・画像（docs/07 決定115 ⑤）。
+  const seen = new Set();
+  const stack = [];
+  for (const [, value] of take(ap)?.entries?.() ?? []) {
+    const look = take(value);
+    stack.push(...(typeof look?.entries === 'function' ? look.entries().map(([, state]) => take(state)) : [look]));
+  }
+  while (stack.length > 0) {
+    const look = stack.pop();
+    if (look?.dict === undefined || seen.has(look))
+      continue;
+    seen.add(look);
+    const inner = take(pick(take(pick(look.dict, '/Resources')), '/XObject'));
+    for (const [, value] of inner?.entries?.() ?? [])
+      stack.push(take(value));
+    stack.push(take(pick(look.dict, '/SMask')));
   }
   appearances.push(...own);
   const popup = pick(annot, '/Popup');

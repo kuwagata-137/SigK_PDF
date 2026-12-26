@@ -14,7 +14,7 @@
 // ここで消す（確定事項8・16）。
 
 const fs = require('node:fs');
-const { tempPathFor, backupPathFor, backupTempPathFor, readSignature } = require('./pdf-write.js');
+const { signatureOf, signaturesMatch, tempPathFor, backupPathFor, backupTempPathFor, readSignature } = require('./pdf-write.js');
 
 // 進捗の段。save() に進捗の口が無いため、段の切り替わりでしか報告できない
 // （確定事項5）。段の中では進まない。
@@ -62,12 +62,14 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
   // 結果を返し終えていない処理（書きかけの後始末の途中も含む）。
   const unsettled = new Set();
 
-  async function removeLeftovers(target) {
+  // copies は、控えの写しも消すか。
+  async function removeLeftovers(target, copies) {
     if (typeof target !== 'string')
       return;
     try {
       await fsLike.promises.rm(tempPathFor(target), { force: true });
-      await fsLike.promises.rm(backupTempPathFor(target), { force: true });
+      if (copies)
+        await fsLike.promises.rm(backupTempPathFor(target), { force: true });
     } catch {
       // 消せなくても、タスクの結果は変えない。
     }
@@ -79,13 +81,16 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
 
   // 保存のワーカーが、本体を置き換えたあとで止まったか。止まっていたら、写してあった控えを .bak にして、保存できた結果を返す
   // （docs/07 決定114 ⑦。前は控えの写しも消していたので、元の内容がどこにも残らなかった）。置き換える前なら null。
-  // 控えの写しは一時ファイルのあとに作るので、写しだけが残っていれば、置き換えは済んでいる。
-  async function finishReplaced({ spec, writing, replaced }) {
+  // 知らせ（replaced）が届く前に止まることもあるので、保存先が始めたときと変わったかも見る。控えの写しの有無では決めない（決定115 ①）。前に強制終了した
+  // ときの写しが残っていると、置き換えていないのに保存できたことになり、画面の変更が失われる。
+  async function finishReplaced({ spec, writing, replaced, before }) {
     if (spec?.kind !== 'save' || !writing || await exists(tempPathFor(spec.target)))
       return null;
-    const copied = await exists(backupTempPathFor(spec.target));
-    if (!copied && !replaced)
+    const now = await readSignature(spec.target, { fsLike });
+    if (!replaced && (now === null || (before !== null && signaturesMatch(before, now))))
       return null;
+    // 控えを作る保存のときだけ、残っている写しを今回のものとみなす。
+    const copied = spec.makeBackup === true && spec.dropBackup !== true && before !== null && await exists(backupTempPathFor(spec.target));
     let backup = null;
     if (copied) {
       try {
@@ -95,7 +100,7 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
         // 替えられなければ、保存できたことと一緒に知らせる（backupMissed）。
       }
     }
-    const signature = await readSignature(spec.target, { fsLike });
+    const signature = now;
     return {
       ok: true, path: spec.target, backup, bytes: signature?.size ?? null, pages: spec.pages?.length ?? null, signature, pruned: { outlines: 0, names: 0 },
       backupLeft: spec.dropBackup === true && await exists(backupPathFor(spec.target)), backupMissed: copied && backup === null,
@@ -104,10 +109,19 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
 
   // 出力が複数あるタスク（分割。spec-2-2 確定事項25）は spec.targets に並ぶ。
   // 消すのは**書きかけの一時ファイルだけ**で、書き終えた出力は残す。
-  async function removeAllLeftovers(spec) {
+  // 控えの写しは、書いている途中で止まったときだけ消す。書く前なら、前に強制終了したときの残りで、元の内容の唯一の写しのことがある。
+  async function removeAllLeftovers(spec, copies) {
     const targets = Array.isArray(spec?.targets) ? spec.targets : [];
     for (const target of [spec?.target, ...targets])
-      await removeLeftovers(target);
+      await removeLeftovers(target, copies);
+  }
+
+  function signatureNow(target) {
+    try {
+      return typeof target === 'string' ? signatureOf(fsLike.statSync(target)) : null;
+    } catch {
+      return null;
+    }
   }
 
   function isRunning(taskId) {
@@ -133,6 +147,7 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
       return Promise.resolve({ error: 'この文書はすでに保存中です。' });
 
     return new Promise((resolve) => {
+      const before = signatureNow(spec?.target);
       let child = null;
       try {
         child = utilityProcess.fork(workerPath);
@@ -142,7 +157,7 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
         return;
       }
 
-      const entry = { child, spec, canceled: false, settled: false, writing: false, replaced: false, timedOut: false, timer: null };
+      const entry = { child, spec, before, canceled: false, settled: false, writing: false, replaced: false, timedOut: false, timer: null };
       running.set(taskId, entry);
 
       // 時間の上限（spec-4b-1a 確定事項21。注釈の辞書の読み戻しは 10 秒で打ち切る）。中止と同じ手で落とす。
@@ -168,7 +183,8 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
         return rest;
       }
 
-      async function settle(result) {
+      // reported は、ワーカーが自分で返した結果か。その場合は後始末もワーカーが済ませている。
+      async function settle(result, { reported = false } = {}) {
         if (entry.settled)
           return;
         entry.settled = true;
@@ -178,9 +194,9 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
         try { child.kill(); } catch { /* すでに死んでいることがある */ }
         // 成功以外は書きかけが残り得る。中止でも失敗でも消す。
         // ただし、本体の置き換えまで済んでいれば、保存できたことにする。
-        const finished = result.ok === true ? null : await finishReplaced(entry);
+        const finished = result.ok === true || reported ? null : await finishReplaced(entry);
         if (result.ok !== true)
-          await removeAllLeftovers(spec);
+          await removeAllLeftovers(spec, entry.writing && !reported);
         resolve(finished ?? result);
       }
 
@@ -202,7 +218,7 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
           return;
         }
         if (message?.type === 'done')
-          settle(withoutDetail(message.result ?? { error: `${labelOf(spec)}の結果を受け取れませんでした。` }));
+          settle(withoutDetail(message.result ?? { error: `${labelOf(spec)}の結果を受け取れませんでした。` }), { reported: true });
       });
 
       // 子が落ちたとき。settle の中で kill() を呼ぶので、正常に終わった直後にも
