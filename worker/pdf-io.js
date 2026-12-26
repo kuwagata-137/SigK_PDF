@@ -13,6 +13,7 @@ const { toBytes } = require('../file-io.js');
 
 const pdfLib = require(path.join(__dirname, '..', 'vendor', 'pdf-lib.min.js'));
 const { PDFDocument } = pdfLib;
+const { BrokenPageTreeError, pageCountMismatch } = require('./page-tree-check.js');
 
 // 低レベルの組み立てに要る道具。ページラベル・しおり・差し込みの層へ渡す
 // （vendor へのパスをあちらに持たせない）。
@@ -50,11 +51,23 @@ const SAVE_OPTIONS = { updateFieldAppearances: false, addDefaultPage: false };
 // 既定のままだと読み込んだ時点で Producer が pdf-lib へ書き換わる（実測 B）。
 const LOAD_OPTIONS = { updateMetadata: false };
 
+// 保存・加工のために PDF を読む。pdf.js が表示するページを pdf-lib が飛ばす PDF は、ここで断る（docs/07 決定112 ⑤）。画面とワーカーの
+// ページ番号がずれ、別のページを消す・書き出すためである。
+async function loadDocument(bytes) {
+  const doc = await PDFDocument.load(bytes, LOAD_OPTIONS);
+  const reason = pageCountMismatch(doc);
+  if (reason !== null)
+    throw new BrokenPageTreeError(reason);
+  return doc;
+}
+
 // 例外の型を選ばずに握る。pdf-lib は内容が欠けた PDF で素の TypeError を投げる
 // ことがあり、そのまま画面へ出しても意味が通らない（確定事項11）。
 function describeLoadFailure(error) {
   if (/encrypted/i.test(String(error?.message ?? '')))
     return 'パスワードで保護された PDF は保存できません。';
+  if (error instanceof BrokenPageTreeError)
+    return 'この PDF には壊れたページがあるため保存できません。';
   return 'この PDF は内容が壊れているため保存できません。';
 }
 
@@ -83,6 +96,6 @@ function insertReader(fsLike) {
 }
 
 module.exports = {
-  pdfLib, PDFDocument, TOOLS, SAVE_OPTIONS, LOAD_OPTIONS,
+  pdfLib, PDFDocument, TOOLS, SAVE_OPTIONS, LOAD_OPTIONS, loadDocument,
   describeLoadFailure, describeSourceReadFailure, insertReader,
 };

@@ -17,7 +17,7 @@ const { runWatermark, runFlatten, runFlattenPreview } = require('./rewrite-task.
 const { runAnnotationDetails } = require('./annotation-dict-reader.js');
 const { runPageBoxes } = require('./page-boxes-task.js');
 const { writeDocument, readSignature, signaturesMatch } = require('../pdf-write.js');
-const { PDFDocument, TOOLS, SAVE_OPTIONS, LOAD_OPTIONS, describeLoadFailure, describeSourceReadFailure } = require('./pdf-io.js');
+const { TOOLS, SAVE_OPTIONS, loadDocument, describeLoadFailure, describeSourceReadFailure } = require('./pdf-io.js');
 
 const { failure } = require('./task-failure.js');
 // 複数の入力を1つへ結合する（spec-2-1 確定事項22・29〜34）。
@@ -61,7 +61,7 @@ async function runMerge(spec, { fsLike = fs, advance = () => {} } = {}) {
     name: nameOf(input),
     pages: input.pages ?? null,
     load: async () => {
-      const doc = await PDFDocument.load(bytes[index], LOAD_OPTIONS);
+      const doc = await loadDocument(bytes[index]);
       bytes[index] = null;
       return doc;
     },
@@ -131,7 +131,7 @@ async function runSplit(spec, { fsLike = fs, advance = () => {} } = {}) {
   advance('load');
   let doc;
   try {
-    doc = await PDFDocument.load(bytes, LOAD_OPTIONS);
+    doc = await loadDocument(bytes);
   } catch (error) {
     return failure(describeLoadFailure(error), error);
   }

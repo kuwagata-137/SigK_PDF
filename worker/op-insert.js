@@ -15,6 +15,7 @@ const { normalizeRotation, isInsert } = require('./op-pages.js');
 const { MAX_PIXELS } = require('./image-format.js');
 const { fitInside, placeImage } = require('./image-page.js');
 const { cleanInsertedPage } = require('./inserted-annotations.js');
+const { copySelectedPages } = require('./copy-pages.js');
 const { NOT_FOUND, loadSource, loadInsertSource } = require('./insert-source.js');
 
 const NO_SUCH_IMAGE_PAGE = '差し込む画像にそのページがありません。';
@@ -60,8 +61,7 @@ async function copyPdfPage(doc, source, pageIndex, tools) {
   if (index < 0 || index >= source.getPageCount())
     return { error: '差し込む PDF にそのページがありません。' };
 
-  const [page] = await doc.copyPages(source, [index]);
-  cleanInsertedPage(page, tools);
+  const [page] = await copySelectedPages(doc, source, [index], { clean: (copied) => cleanInsertedPage(copied, tools) });
   return { ok: true, page };
 }
 

@@ -23,7 +23,7 @@ const { insertsChanged } = require('./insert-source.js');
 const { MAX_PDF_BYTES } = require('../file-io.js');
 const { pruneOrphans } = require('./orphan-objects.js');
 const {
-  PDFDocument, TOOLS, SAVE_OPTIONS, LOAD_OPTIONS,
+  TOOLS, SAVE_OPTIONS, LOAD_OPTIONS, loadDocument,
   describeLoadFailure, describeSourceReadFailure, insertReader,
 } = require('./pdf-io.js');
 const { TOOL_TASKS, isToolKind, runMerge, runSplit, runConvert } = require('./tool-tasks.js');
@@ -96,7 +96,7 @@ async function runSave(spec, { fsLike = fs, advance = () => {} } = {}) {
   advance('load');
   let doc;
   try {
-    doc = await PDFDocument.load(bytes, LOAD_OPTIONS);
+    doc = await loadDocument(bytes);
   } catch (error) {
     return failure(describeLoadFailure(error), error);
   }

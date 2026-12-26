@@ -75,7 +75,10 @@
   // 聞いたうえで、「保存」を選ばれたら保存まで済ませる。
   // 戻り値は「閉じてよいか」。**保存に失敗したら閉じない**（確定事項34）。
   // 編集を消さないためで、失敗の理由は保存の層が通知バーに出す。
-  async function askAndSave({ name = null } = {}) {
+  //
+  // id は閉じるタブ。聞いている間に別の保存が終わると、そのタブが前に出る（save.js の reopenSaved）ので、保存する前に id のタブを
+  // 映し直す。保存したあとも未保存なら（保存中に編集した・保存できなかった）閉じない（docs/07 決定112 ③）。
+  async function askAndSave({ name = null, id = null } = {}) {
     const answer = await ask({ name });
     if (answer === CANCEL)
       return false;
@@ -85,8 +88,11 @@
     const save = root.SigK.save;
     if (save === undefined)
       return false;
+    const tabs = root.SigK.tabs;
+    if (id !== null && tabs.activeId() !== id)
+      tabs.activate(id);
     const result = await save.saveActive();
-    return result?.ok === true;
+    return result?.ok === true && (id === null || !tabs.isDirty(id));
   }
 
   // アプリを終了するとき。未保存のタブを1枚ずつ聞き、1つでも取りやめたら
@@ -100,11 +106,14 @@
     if (tabs === undefined)
       return true;
 
+    // 読み込みの途中はタブを映せないので、終わるのを待つ（docs/07 決定112 ④）。
+    while (tabs.isOpening())
+      await tabs.whenIdle();
     for (const info of tabs.list()) {
       if (!tabs.isDirty(info.id))
         continue;
       tabs.activate(info.id);
-      if (!(await askAndSave({ name: info.name })))
+      if (!(await askAndSave({ name: info.name, id: info.id })))
         return false;
     }
     return true;

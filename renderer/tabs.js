@@ -28,6 +28,9 @@
     nextId: 1,
     // 文書を読み込んでいる途中の数（前のタブを退かせたまま、activeId が null の間）。帯の操作はこの間止める（spec-2-5 危ない所）。
     opening: 0,
+    // 読み込みの終わりを待つ約束（whenIdle）と、読み込みの途中に選ばれたタブ（docs/07 決定112 ④）。
+    idle: null,
+    wanted: null,
     // パスで開いている途中の読み込み（パスの鍵 → Promise）。同じファイルを続けて開いてもタブを 2 枚にしない（openPath）。
     pending: new Map(),
     // withActive でほかのタブを一時的に映している間の深さ。✂ の盤はこの間の映し替えを、帯が替わったとは受け取らない（選択を外さない）。
@@ -351,9 +354,35 @@
     }
   }
 
+  function beginOpening() {
+    state.opening += 1;
+    state.idle = Promise.withResolvers();
+  }
+
+  function endOpening() {
+    state.opening -= 1;
+    state.idle.resolve();
+  }
+
+  // 読み込みが終わるのを待つ。終わった直後に次の読み込みが始まることがあるので、呼ぶ側は isOpening を見直す。
+  function whenIdle() {
+    return state.opening > 0 ? state.idle.promise : Promise.resolve();
+  }
+
+  // 読み込みの途中に選ばれたタブへ切り替える。
+  function activateWanted() {
+    const id = state.wanted;
+    state.wanted = null;
+    if (id !== null)
+      activate(id);
+  }
+
   // 読み込み結果（{ ok, path, name, size, bytes } / { error }）を1枚のタブにする。
+  // ファイルは 1 つずつ読み込む。重ねると、あとの読み込みが前の読み込みを追い越し、タブと中身が食い違う（docs/07 決定112 ④）。
   // call は呼び出しごとの控え（取りやめたら canceled を立てる）。runOpenCommand と tool-handoff.js の openOne が渡す。
   async function openSource(source, call = null) {
+    while (state.opening > 0)
+      await whenIdle();
     if (source?.error !== undefined) {
       messageFor(source.error);
       return false;
@@ -376,11 +405,11 @@
     if (blank !== null)
       syncEmptyView();
     let opened;
-    state.opening += 1;
+    beginOpening();
     try {
       opened = await viewer().open(source);
     } finally {
-      state.opening -= 1;
+      endOpening();
     }
 
     // パスワードの入力を取りやめたときだけは、タブを作らずに戻す
@@ -390,6 +419,7 @@
         call.canceled = true;
       restore(find(previous));
       render();
+      activateWanted();
       return false;
     }
 
@@ -408,6 +438,7 @@
     render();
     if (!opened)
       reportInTools(tab.error);
+    activateWanted();
 
     // 開けなかったものは履歴に残さない。押すたびに同じ失敗を繰り返すため。
     if (opened)
@@ -428,6 +459,11 @@
   // タブバーの「＋」（spec-7-8 確定事項NT1・NT5）。空のタブは 1 枚だけにし、あればそのタブへ切り替える。無ければ上限を確かめてから、
   // 右端に追加して映す。どのモードでも同じ（ツールモードはタブバーを表示しないので押せない）。
   function openBlankTab() {
+    // 読み込みの途中は映しているタブが無いので、終わってから追加する（docs/07 決定112 ④）。
+    if (state.opening > 0) {
+      whenIdle().then(openBlankTab);
+      return true;
+    }
     const blank = blankTab();
     if (blank !== null) {
       activate(blank.id);
@@ -528,10 +564,16 @@
 
   // ---- 切り替えと後始末 ----
 
+  // 読み込みの途中に切り替えると、読み込んだ文書の入る先が無くなるので、選ばれたタブを控え、読み終わってから切り替える
+  // （docs/07 決定112 ④）。
   function activate(id) {
     const tab = find(id);
     if (tab === null || id === state.activeId)
       return false;
+    if (state.opening > 0) {
+      state.wanted = id;
+      return false;
+    }
     stash();
     restore(tab);
     render();
@@ -542,7 +584,7 @@
   // 替えずに、写した先の帯のページ編集を記録する・戻すのに使う。描き直し（帯・✂ の盤）は戻してから 1 回だけ。戻り値は fn の戻り値。
   function withActive(id, fn) {
     const tab = find(id);
-    if (tab === null)
+    if (tab === null || (state.opening > 0 && id !== state.activeId))
       return undefined;
     if (id === state.activeId) {
       const result = fn();
@@ -577,6 +619,10 @@
     if (!isTabDirty(tab))
       return forceCloseTab(id);
 
+    // 読み込みの途中は聞くタブを映せないので、終わってから聞く（docs/07 決定112 ④）。
+    if (state.opening > 0)
+      return whenIdle().then(() => closeTab(id));
+
     // 3択のうち「保存」を選ばれたら、保存まで済ませてから閉じる。
     // 保存に失敗したら閉じない（spec-1-6 確定事項34）。
     //
@@ -587,7 +633,7 @@
     const previous = state.activeId;
     activate(id);
     return root.SigK.confirmDiscard
-      .askAndSave({ name: tab.name })
+      .askAndSave({ name: tab.name, id })
       .then((ok) => {
         if (!ok)
           return false;
@@ -709,6 +755,7 @@
     peek,
     reorder,
     isOpening: () => state.opening > 0,
+    whenIdle,
     openSource,
     openPath,
     openViaDialog,

@@ -69,6 +69,8 @@
   async function writeImage({ file, target, format, makeBackup, expect }) {
     const tabId = activeTabId();
     const name = baseName(target);
+    // 描く前に控える。描いている間の編集は、書いた絵に入ったか分からないので未保存として残す（docs/07 決定112 ③）。
+    let written = viewer().editSnapshot();
     let result = await writeOnce(target, format, { makeBackup, expect });
     if (result?.changed === true) {
       if ((await root.SigK.confirmOverwrite.ask({ name })) !== true) {
@@ -77,6 +79,7 @@
       }
       if (!stillShowing(file))
         return { changed: true };
+      written = viewer().editSnapshot();
       result = await writeOnce(target, format, { makeBackup, expect: null });
     }
     if (result?.canceled === true) {
@@ -87,9 +90,9 @@
       banner().show(result?.error ?? '保存できませんでした。');
       return result ?? { error: '保存できませんでした。' };
     }
-    await save().finishSaved({ tabId, source: file.path, target, name, result });
-    banner().show('保存しました。', { autoHideMs: 2500, tone: 'info' });
-    return result;
+    const edited = (await save().finishSaved({ tabId, source: file.path, target, name, result, written, image: true })) === 'edited';
+    save().showSaved(edited);
+    return edited ? { ...result, edited } : result;
   }
 
   // 焼き込んで上書きしてよいかを聞く（確定事項B6）。確認の窓で「次回から表示しない」を選んでいたら、聞かずに進める（spec-7-4 確定事項CF2）。
@@ -116,7 +119,7 @@
     const backup = makesBackup();
     if (!(await confirmBurn(file, backup)) || !stillShowing(file))
       return { canceled: true };
-    return writeImage({ file, target: file.path, format, makeBackup: backup, expect: save().signatureOf(file) });
+    return writeImage({ file, target: file.path, format, makeBackup: backup, expect: save().targetSignatureOf(file) });
   }
 
   // 名前を付けて保存の画面の既定のパス（確定事項B2）。名前の無い画像（空のタブに貼り付けた画像）は「新しい画像 N.png」で、フォルダが
@@ -158,7 +161,7 @@
       const backup = makesBackup();
       if (!(await confirmBurn(file, backup)) || !stillShowing(file))
         return { canceled: true };
-      return writeImage({ file, target: picked.path, format: picked.format, makeBackup: backup, expect: save().signatureOf(file) });
+      return writeImage({ file, target: picked.path, format: picked.format, makeBackup: backup, expect: save().targetSignatureOf(file) });
     }
     // 別のファイルは元の画像を変えないので確認しない。同名の置き換えは OS の保存の窓が聞いている。
     return writeImage({ file, target: picked.path, format: picked.format, makeBackup: false, expect: null });

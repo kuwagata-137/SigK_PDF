@@ -13,7 +13,7 @@ const { applyForCopy } = require('./save-apply.js');
 const { readSignature, signaturesMatch } = require('../pdf-write.js');
 const { insertsChanged } = require('./insert-source.js');
 const { normalizeRotation } = require('./op-pages.js');
-const { PDFDocument, SAVE_OPTIONS, LOAD_OPTIONS, describeLoadFailure, describeSourceReadFailure, insertReader } = require('./pdf-io.js');
+const { SAVE_OPTIONS, loadDocument, describeLoadFailure, describeSourceReadFailure, insertReader } = require('./pdf-io.js');
 
 const { failure } = require('./task-failure.js');
 const NO_SOURCE = 'PDF の内容が見つからないので、もう一度やり直してください。';
@@ -63,7 +63,7 @@ async function runCopy(spec, { fsLike } = {}) {
 
   let doc;
   try {
-    doc = await PDFDocument.load(read.bytes, LOAD_OPTIONS);
+    doc = await loadDocument(read.bytes);
   } catch (error) {
     return failure(describeLoadFailure(error), error);
   }

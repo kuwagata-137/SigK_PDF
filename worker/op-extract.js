@@ -18,6 +18,7 @@
 
 const { normalizeRotation, isInsert } = require('./op-pages.js');
 const { applyCrop } = require('./page-box-rules.js');
+const { copySelectedPages } = require('./copy-pages.js');
 
 // 取り出す plan がこの文書に当てられる形かを見る。inserted は差し込んだページの実体（insert 番号で引く。写し〔spec-2-5 I5〕のときだけ渡る）。
 function validateSelection(plan, pageCount, inserted = []) {
@@ -54,7 +55,7 @@ async function extractPages(source, plan, { PDFDocument, PDFName, inserted = [] 
   const doc = await PDFDocument.create();
   let copied;
   try {
-    copied = await doc.copyPages(source, indices);
+    copied = await copySelectedPages(doc, source, indices);
   } finally {
     while (source.getPageCount() > pageCount)
       source.removePage(source.getPageCount() - 1);

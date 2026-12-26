@@ -118,6 +118,12 @@
     return { size: file.size, mtimeMs: file.mtimeMs };
   }
 
+  // 上書きする先のファイルの印。保存中に編集して開き直さなかった文書では、画面の文書の印と、書いたファイルの印が違う
+  // （viewer.keepEditing。docs/07 決定112 ③）。
+  function targetSignatureOf(file) {
+    return file?.writtenSignature ?? signatureOf(file);
+  }
+
   // 押した瞬間から出す（確定事項7）。1秒を超えたら出す形にすると、出るか
   // 出ないかが文書によって変わり、中止を狙って押せない。
   function showRunning(label, taskId) {
@@ -245,8 +251,11 @@
   // 保存したタブの文書を開き直す。開き直しは映しているタブの文書を差し替えるので、保存の途中で別のタブへ移っていたら、
   // 保存したタブへ戻してから開き直す（点検の直し）。開き直している間に移されたら（viewer.reopen が false）、戻してもう一度。
   // 保存したタブを閉じられた・戻せなかったら null（基準も更新しない。別のタブの基準を書き換えないため）。
+  // ほかのファイルを読み込んでいる途中なら、読み終わるのを待つ（docs/07 決定112 ④）。
   async function reopenSaved(tabId, args) {
     for (let tries = 0; tries < 3; tries += 1) {
+      while (tabs()?.isOpening() === true)
+        await tabs().whenIdle();
       if (tabId !== null && activeTab()?.id !== tabId && tabs().activate(tabId) !== true)
         return null;
       const reopened = await viewer().reopen(args);
@@ -261,19 +270,29 @@
   // 2 回目の保存でワーカーが保存先を読んで plan をもう一度当ててしまう。
   // 読み直せなかったときは従来どおり基準だけを更新する（次の保存で気づける）。
   // 画像のタブを画像として書いたとき（image-save.js）も同じくここを通る（spec-7-1 確定事項B5）。
-  async function finishSaved({ tabId, source, target, name, result }) {
+  // written は書いたときの控え（viewer.editSnapshot）。書いている間に編集していたら、開き直さずに 'edited' を返す（docs/07 決定112 ③）。
+  // image は、画像として書いたとき true。
+  async function finishSaved({ tabId, source, target, name, result, written = null, image = false }) {
     const moved = target !== source;
     if (moved && tabId !== null)
       await tabs().rename(tabId, { path: target, name });
-    const reopened = await reopenSaved(tabId, { path: moved ? target : null, name: moved ? name : null });
-    if (reopened === false) {
-      viewer().markSaved({
-        path: moved ? target : null,
-        name: moved ? name : null,
-        signature: result.signature ?? null,
-      });
+    const reopened = await reopenSaved(tabId, { path: moved ? target : null, name: moved ? name : null, written });
+    const place = { path: moved ? target : null, name: moved ? name : null, signature: result.signature ?? null, written };
+    if (reopened === 'edited') {
+      await viewer().keepEditing({ ...place, image });
+      tabs()?.render();
     }
+    if (reopened === false)
+      viewer().markSaved(place);
     return reopened;
+  }
+
+  // 保存できたことを知らせる。edited は、書いている間に加えた変更が未保存で残っているか。
+  function showSaved(edited) {
+    if (edited)
+      banner().show('保存しました。保存中に加えた変更はまだ保存していないので、もう一度保存してください。', { autoHideMs: 0, tone: 'warn' });
+    else
+      banner().show('保存しました。', { autoHideMs: 2500, tone: 'info' });
   }
 
   // 保存の1往復。ほかのアプリで書き換えられていたら、開いたときの中身で書き直す（spec-6-1 タスク C。opened-source.js）。
@@ -284,7 +303,8 @@
     // 行き先の照合は元のファイルへ書くときだけ（確定事項21。spec-6-1 確定事項C-1。別のファイルは OS の保存の窓が置き換えを聞いている）。
     // 元へ書くときは、ほかのアプリの書き換えが消えるので、開いたときの中身で書き直す前に聞く（C-4）。
     const self = typeof source === 'string' && pathKey(source) === pathKey(target);
-    const spec = saveSpec({ source, target, makeBackup, expect: self ? signatureOf(file) : null, mosaics, dropBackup });
+    const spec = saveSpec({ source, target, makeBackup, expect: self ? targetSignatureOf(file) : null, mosaics, dropBackup });
+    const written = viewer().editSnapshot();
     const ask = async () => !self || root.SigK.confirmOverwrite.ask({ name: file?.name ?? null });
     const result = await root.SigK.openedSource.run({ ...spec, label }, { ask });
     if (result?.declined === true) {
@@ -303,15 +323,15 @@
       return result ?? { error: '保存できませんでした。' };
     }
 
-    await finishSaved({ tabId, source, target, name, result });
+    const edited = (await finishSaved({ tabId, source, target, name, result, written })) === 'edited';
     // 前の控えを消せなかったら、保存は成功のまま黄色の通知バーで知らせる（spec-4b-6b 確定事項23）。
     if (result.backupLeft === true) {
       banner().show('保存しましたが、バックアップファイル（.bak）を削除できませんでした。元の内容が残っているので、手動で削除してください。', { autoHideMs: 0, tone: 'warn' });
-      return result;
+      return edited ? { ...result, edited } : result;
     }
     // 成功は失敗ではないので赤く塗らない（確定事項6・30、決定48）。通知バーの既定の色は失敗の赤である。
-    banner().show('保存しました。', { autoHideMs: 2500, tone: 'info' });
-    return result;
+    showSaved(edited);
+    return edited ? { ...result, edited } : result;
   }
 
   // 上書き保存（Ctrl+S）。どのモードでも、映しているタブを保存する（ツールモードでも。2026-10-14 の決定。
@@ -339,8 +359,12 @@
     if (root.SigK.imageTab?.isImageFile(view.file) === true)
       return root.SigK.imageSave.overwrite({ writePdf: (picked) => writePdf(view, picked) });
     // dirty でなければ何もしない（確定事項24）。押せはするが、書く理由がない。
-    if (!viewer().isDirty())
+    if (!viewer().isDirty()) {
+      // 保存中に加えた変更を元に戻したあと。中身はファイルと同じなので、書かずに開き直す（docs/07 決定112 ③）。
+      if (view.file.writtenSignature !== undefined)
+        await reopenSaved(activeTab()?.id ?? null, {});
       return { ok: true, unchanged: true };
+    }
     // モザイクがあれば、確認を出してページを画像にする（spec-4b-6b 確定事項18・19）。
     const mosaic = await mosaicSave().prepare({ mode: 'overwrite', name: view.file.name });
     if (mosaic.ok !== true)
@@ -467,5 +491,5 @@
   }
 
   const SigK = (root.SigK = root.SigK || {});
-  SigK.save = { init, isBusy, holding, runTask, runLocal, saveActive, saveAsActive, finishSaved, signatureOf, syncButtons, unsaveableReason, warnIfUnsaveable, lastProgress: () => state.progress ?? null };
+  SigK.save = { init, isBusy, holding, runTask, runLocal, saveActive, saveAsActive, finishSaved, showSaved, signatureOf, targetSignatureOf, syncButtons, unsaveableReason, warnIfUnsaveable, lastProgress: () => state.progress ?? null };
 })(typeof window !== 'undefined' ? window : globalThis);

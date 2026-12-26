@@ -68,7 +68,8 @@
     for (const id of order) {
       tabs().activate(id);
       const result = await root.SigK.save.saveActive();
-      if (result?.ok !== true)
+      // 保存中に編集したら、まだ未保存の変更がある（docs/07 決定112 ③）。
+      if (result?.ok !== true || result.edited === true)
         return false;
     }
     if (previous !== null && tabs().list().some((tab) => tab.id === previous))
