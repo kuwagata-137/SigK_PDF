@@ -11,6 +11,8 @@ const path = require('node:path');
 const { failure } = require('./task-failure.js');
 const { GifReader } = require(path.join(__dirname, '..', 'vendor', 'omggif.js'));
 
+const { MAX_PIXELS } = require('./image-format.js');
+
 const BROKEN = '画像を読み込めませんでした。ファイルが壊れている可能性があります。';
 const SIZE_UNREADABLE = '画像サイズを読み取れませんでした。';
 
@@ -24,6 +26,10 @@ function decodeGif(bytes) {
   if (reader.numFrames() === 0)
     return { error: BROKEN };
   const { width, height } = reader;
+  // 中の絵は、画面（論理画面）より大きいことがある。絵の画素数だけ展開するので、画像と同じ上限で断る（docs/07 決定113 ⑱）。
+  const frame = reader.frameInfo(0);
+  if (frame.width * frame.height > MAX_PIXELS)
+    return { error: '画像が大きすぎます。' };
   if (!(width > 0) || !(height > 0))
     return { error: SIZE_UNREADABLE };
 

@@ -516,9 +516,9 @@
   async function readAndOpen(api, filePath, call) {
     const result = await api.read(filePath);
     if (result?.error !== undefined) {
-      // 消えた・動かされたファイルを履歴に残しても押すたびに失敗する（確定事項10）。ほかのプログラムが使っているだけ（EBUSY）なら、
-      // すぐ解けることが多いので残す（spec-6-1 確定事項D-7）。
-      if (result.code !== 'EBUSY')
+      // 消えた・動かされたファイルを履歴に残しても押すたびに失敗する（確定事項10）。ほかのプログラムが使っている
+      // （EBUSY。spec-6-1 確定事項D-7）・画像を読むワーカーが失敗したなど、ファイルが残っているときは消さない（docs/07 決定113 ⑨）。
+      if (result.code === 'ENOENT' || result.code === 'ENOTDIR')
         await forgetRecent(filePath);
       messageFor(result.error);
       root.SigK.recentPanel?.refresh();

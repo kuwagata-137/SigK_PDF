@@ -10,7 +10,7 @@
   // である。メイン側が採番すると「まだ id を知らないのに中止したい」が起こる。
 
   // holds は、保存の入口から開き直しの終わりまで枠を押さえている数（holding）。
-  const state = { seq: 0, running: null, holds: 0 };
+  const state = { seq: 0, running: null, holds: 0, waiting: [] };
 
   function viewer() {
     return root.SigK.viewer;
@@ -27,6 +27,17 @@
   // モザイクのページを画像にする層（spec-4b-6b）。読み込まれていなければ、モザイクは無いものとして扱う。
   function mosaicSave() {
     return root.SigK.mosaicSave ?? { prepare: async () => ({ ok: true, mosaics: [] }) };
+  }
+
+  // 走っている処理が終わるのを待つ。終わった直後に次が始まることがあるので、呼ぶ側は isBusy を見直す（docs/07 決定113 ④）。
+  function whenIdle() {
+    return isBusy() ? new Promise((resolve) => { state.waiting.push(resolve); }) : Promise.resolve();
+  }
+
+  function wake() {
+    if (!isBusy())
+      for (const resolve of state.waiting.splice(0))
+        resolve();
   }
 
   function isBusy() {
@@ -56,6 +67,7 @@
     } finally {
       state.holds -= 1;
       syncButtons();
+      wake();
     }
   }
 
@@ -177,6 +189,7 @@
     } finally {
       state.running = null;
       syncButtons();
+      wake();
     }
   }
 
@@ -200,6 +213,8 @@
     const taskId = `local-${state.seq}`;
     const flags = { canceled: false };
     state.running = { taskId, label, local: true };
+    // ワーカーを使わないので、閉じる前に聞くメインへ、走っていることを知らせる（docs/07 決定113 ⑤）。
+    root.appCloseAPI?.setBusy?.(true);
     state.progress = null;
     syncButtons();
 
@@ -218,8 +233,10 @@
     } catch (error) {
       return { error: error?.message ?? String(error) };
     } finally {
+      root.appCloseAPI?.setBusy?.(false);
       state.running = null;
       syncButtons();
+      wake();
     }
   }
 
@@ -288,8 +305,11 @@
   }
 
   // 保存できたことを知らせる。edited は、書いている間に加えた変更が未保存で残っているか。
-  function showSaved(edited) {
-    if (edited)
+  // backupMissed は、保存はできたが控え（.bak）を今の内容に替えられなかったか（pdf-write.js）。
+  function showSaved(edited, { backupMissed = false } = {}) {
+    if (backupMissed)
+      banner().show('保存しましたが、バックアップファイル（.bak）を更新できませんでした。', { autoHideMs: 0, tone: 'warn' });
+    else if (edited)
       banner().show('保存しました。保存中に加えた変更はまだ保存していないので、もう一度保存してください。', { autoHideMs: 0, tone: 'warn' });
     else
       banner().show('保存しました。', { autoHideMs: 2500, tone: 'info' });
@@ -330,7 +350,7 @@
       return edited ? { ...result, edited } : result;
     }
     // 成功は失敗ではないので赤く塗らない（確定事項6・30、決定48）。通知バーの既定の色は失敗の赤である。
-    showSaved(edited);
+    showSaved(edited, result);
     return edited ? { ...result, edited } : result;
   }
 
@@ -491,5 +511,5 @@
   }
 
   const SigK = (root.SigK = root.SigK || {});
-  SigK.save = { init, isBusy, holding, runTask, runLocal, saveActive, saveAsActive, finishSaved, showSaved, signatureOf, targetSignatureOf, syncButtons, unsaveableReason, warnIfUnsaveable, lastProgress: () => state.progress ?? null };
+  SigK.save = { init, isBusy, whenIdle, holding, runTask, runLocal, saveActive, saveAsActive, finishSaved, showSaved, signatureOf, targetSignatureOf, syncButtons, unsaveableReason, warnIfUnsaveable, lastProgress: () => state.progress ?? null };
 })(typeof window !== 'undefined' ? window : globalThis);

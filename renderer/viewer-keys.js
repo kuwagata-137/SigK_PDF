@@ -167,6 +167,14 @@
     const annotate = root.SigK.annotate;
     if (annotate === undefined || doc.documentElement.getAttribute('data-mode') !== 'annot')
       return false;
+    // テキストの入力欄を開いている間は、フォーカスが外れていても（倍率の変更・スクロールで欄を作り直したあと。spec-4-2 確定事項9）、
+    // 書き込みの削除と移動をしない。直している途中の書き込みが、打った文字ごと消えていた（docs/07 決定113 ②）。
+    if (root.SigK.freeTextEditor?.isEditing() === true) {
+      const editing = event.key === 'Delete' || event.key === 'Backspace';
+      if (editing)
+        event.preventDefault();
+      return editing;
+    }
     // 選択中の書き込みを矢印キーで動かす（docs/07 決定103 ①）。何も選択していない時は、今までどおり表示のスクロールに任せる。
     if (root.SigK.annotateNudge?.handleKey(event) === true)
       return true;

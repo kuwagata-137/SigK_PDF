@@ -70,6 +70,7 @@
       "printer-config-store.js",
       "print-job-options.js",
       "task-runner.js",
+      "close-guard.js",
       "smoke-window.js",
       "smoke-rewrite.js",
       "smoke-split.js",

@@ -261,7 +261,28 @@ async function pickSavePath({ dialogLike, parentWindow = null, defaultPath = und
 
   if (result?.canceled === true || typeof result?.filePath !== 'string' || result.filePath.length === 0)
     return { canceled: true };
-  return withFormatExtension(result.filePath, allowed);
+  const picked = withFormatExtension(result.filePath, allowed);
+  // 同名の確認は OS の画面が済ませている（確定事項22）。こちらで拡張子を足して別の名前になったときだけ、その名前で確かめる
+  // （docs/07 決定113 ⑩）。
+  if (picked.path !== result.filePath && (await exists(picked.path)).exists && !(await confirmReplace({ dialogLike, parentWindow, target: picked.path })))
+    return { canceled: true };
+  return picked;
+}
+
+async function confirmReplace({ dialogLike, parentWindow, target }) {
+  const options = {
+    type: 'warning',
+    title: 'SigK PDF',
+    message: `「${path.basename(target)}」はすでにあります。置き換えますか？`,
+    buttons: ['置き換える', 'キャンセル'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = parentWindow === null
+    ? await dialogLike.showMessageBox(options)
+    : await dialogLike.showMessageBox(parentWindow, options);
+  return response === 0;
 }
 
 // readImage(filePath) は画像を開く口（image-open.js。main.js が渡す）。無ければ画像も readPdf に渡し、PDF ではないとして断る。

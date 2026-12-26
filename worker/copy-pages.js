@@ -10,12 +10,15 @@
 //   2. 今回の複製で増えた、選んでいないページと、選んだページに無い入力欄を null にする。参照だけ残して消すと、あとの編集で同じ番号が
 //      別のものに使われ、リンクがそこを指すので、番号は null で埋めておく。
 //   3. 呼ぶ側の掃除（clean）のあと、複製したページから辿れなくなったものを消す。
+//   4. 残ったレイヤーの表示・非表示を、複製先の文書へ写す（layer-settings.js）。
 //
 // pdf-lib は require しない。テストは node_modules、配布物は vendor の pdf-lib を使い、型が別になるので、形で見分ける。
 
 // 入力欄が親から受け継ぐ値（ISO 32000-1 の表 220・222・228〜232）。/V は値、/DA は文字の見た目。
 const INHERITED_FIELD_KEYS = new Set(['/FT', '/Ff', '/V', '/DV', '/DA', '/Q', '/DS', '/RV', '/MaxLen', '/Opt', '/TU', '/T']);
 const MAX_FIELD_DEPTH = 64;
+
+const { tagLayers, takeCopies, copySettings } = require('./layer-settings.js');
 
 const isRef = (value) => Number.isInteger(value?.objectNumber) && Number.isInteger(value?.generationNumber);
 const isDict = (value) => typeof value?.entries === 'function' && typeof value?.get === 'function' && typeof value?.asArray !== 'function';
@@ -114,12 +117,18 @@ function reachableFrom(context, starts) {
   return seen;
 }
 
-// source の indices のページを doc へ複製し、doc のページ（まだページ木に入れていない）の配列を返す。source は変えない。
+// source の indices のページを doc へ複製し、doc のページ（まだページ木に入れていない）の配列を返す。source は変えない（レイヤーの印は、複製のあいだだけ付ける）。
 // clean(page) は、ページごとの掃除（inserted-annotations.js）。
 async function copySelectedPages(doc, source, indices, { clean = () => {} } = {}) {
   const context = doc.context;
   const before = context.largestObjectNumber;
-  const pages = await doc.copyPages(source, indices);
+  const layers = tagLayers(source);
+  let pages;
+  try {
+    pages = await doc.copyPages(source, indices);
+  } finally {
+    layers?.untag();
+  }
   const added = () => context.enumerateIndirectObjects().filter(([ref]) => ref.objectNumber > before);
 
   const own = new Set(pages.map((page) => page.ref.toString()));
@@ -139,6 +148,8 @@ async function copySelectedPages(doc, source, indices, { clean = () => {} } = {}
     if (!reachable.has(ref.toString()))
       context.delete(ref);
   }
+  if (layers !== null)
+    copySettings(doc, source, takeCopies(context, added(), layers.refs));
   return pages;
 }
 

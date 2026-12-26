@@ -91,7 +91,7 @@
       return result ?? { error: '保存できませんでした。' };
     }
     const edited = (await save().finishSaved({ tabId, source: file.path, target, name, result, written, image: true })) === 'edited';
-    save().showSaved(edited);
+    save().showSaved(edited, result);
     return edited ? { ...result, edited } : result;
   }
 

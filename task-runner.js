@@ -14,7 +14,7 @@
 // ここで消す（確定事項8・16）。
 
 const fs = require('node:fs');
-const { tempPathFor } = require('./pdf-write.js');
+const { tempPathFor, backupTempPathFor } = require('./pdf-write.js');
 
 // 進捗の段。save() に進捗の口が無いため、段の切り替わりでしか報告できない
 // （確定事項5）。段の中では進まない。
@@ -42,14 +42,32 @@ function phaseStep(phase, { done, total, unit } = {}) {
   return step;
 }
 
+// 処理の名前。失敗の文に使う（docs/07 決定113 ⑨。前は、画像を開く処理が失敗しても「保存中に」と表示していた）。
+const KIND_LABELS = {
+  save: '保存', extract: '抽出', merge: '結合', split: '分割', convert: '変換', watermark: '透かしの追加', flatten: 'フラット化',
+  'insert-preview': '差し込みの準備', 'image-open': '画像の読み込み', 'copy-pages': 'ページのコピー',
+};
+
+function labelOf(spec) {
+  return Object.hasOwn(KIND_LABELS, spec?.kind ?? '') ? KIND_LABELS[spec.kind] : '処理';
+}
+
+// ファイルを書き出す処理か（出力先を持つか）。読むだけの処理は、閉じるときに聞かずに止める。
+function isWritingSpec(spec) {
+  return typeof spec?.target === 'string' || (Array.isArray(spec?.targets) && spec.targets.length > 0);
+}
+
 function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = () => {} }) {
   const running = new Map();
+  // 結果を返し終えていない処理（書きかけの後始末の途中も含む）。
+  const unsettled = new Set();
 
   async function removeLeftovers(target) {
     if (typeof target !== 'string')
       return;
     try {
       await fsLike.promises.rm(tempPathFor(target), { force: true });
+      await fsLike.promises.rm(backupTempPathFor(target), { force: true });
     } catch {
       // 消せなくても、タスクの結果は変えない。
     }
@@ -74,7 +92,14 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
   //   外部で変更 { changed: true, current }
   //   失敗       { error: '人が読める文言' }
   //   時間切れ   { canceled: true, timedOut: true }（timeoutMs を渡したときだけ）
-  function run(taskId, spec, { onProgress = () => {}, timeoutMs = null } = {}) {
+  function run(taskId, spec, options) {
+    const job = runOnce(taskId, spec, options);
+    unsettled.add(job);
+    job.then(() => unsettled.delete(job));
+    return job;
+  }
+
+  function runOnce(taskId, spec, { onProgress = () => {}, timeoutMs = null } = {}) {
     if (running.has(taskId))
       return Promise.resolve({ error: 'この文書はすでに保存中です。' });
 
@@ -84,7 +109,7 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
         child = utilityProcess.fork(workerPath);
       } catch (error) {
         onError({ message: 'ワーカーを起動できませんでした', stack: error?.stack, context: { workerPath } });
-        resolve({ error: '保存処理を開始できませんでした。' });
+        resolve({ error: `${labelOf(spec)}を開始できませんでした。` });
         return;
       }
 
@@ -130,7 +155,7 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
 
       child.on('spawn', () => {
         try { child.postMessage({ type: 'run', taskId, spec }); }
-        catch (error) { settle({ error: '保存処理を開始できませんでした。' }); }
+        catch (error) { settle({ error: `${labelOf(spec)}を開始できませんでした。` }); }
       });
 
       child.on('message', (message) => {
@@ -141,7 +166,7 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
           return;
         }
         if (message?.type === 'done')
-          settle(withoutDetail(message.result ?? { error: '保存処理から結果が返りませんでした。' }));
+          settle(withoutDetail(message.result ?? { error: `${labelOf(spec)}の結果を受け取れませんでした。` }));
       });
 
       // 子が落ちたとき。settle の中で kill() を呼ぶので、正常に終わった直後にも
@@ -154,7 +179,9 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
           return;
         }
         onError({ proc: 'worker', message: 'ワーカーが異常終了しました', context: { taskId, kind: spec?.kind, source: spec?.source, exitCode } });
-        settle({ error: '保存中に問題が起きたため中止しましたが、元のファイルは変更していません。' });
+        settle({ error: isWritingSpec(spec)
+          ? `${labelOf(spec)}中に問題が起きたため中止しましたが、元のファイルは変更していません。`
+          : `${labelOf(spec)}中に問題が起きたため中止しました。` });
       });
     });
   }
@@ -173,7 +200,24 @@ function createTaskRunner({ utilityProcess, workerPath, fsLike = fs, onError = (
       cancel(taskId);
   }
 
-  return { run, cancel, cancelAll, isRunning, PHASES };
+  function isWriting() {
+    return [...running.values()].some((entry) => isWritingSpec(entry.spec));
+  }
+
+  function hasWork() {
+    return unsettled.size > 0;
+  }
+
+  // すべて止め、書きかけの一時ファイルを消し終えるまで待つ。止まらないワーカーを待ち続けないよう、timeoutMs で打ち切る。
+  async function stopAll({ timeoutMs = 3000 } = {}) {
+    cancelAll();
+    let timer = null;
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); });
+    await Promise.race([Promise.allSettled([...unsettled]), late]);
+    clearTimeout(timer);
+  }
+
+  return { run, cancel, cancelAll, stopAll, isRunning, isWriting, hasWork, PHASES };
 }
 
-module.exports = { PHASES, PHASE_LABELS, phaseStep, createTaskRunner };
+module.exports = { KIND_LABELS, PHASES, PHASE_LABELS, phaseStep, createTaskRunner };

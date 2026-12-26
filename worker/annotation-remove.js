@@ -25,20 +25,46 @@ function annotsOf(page, context, PDFName) {
   return typeof annots?.asArray === 'function' ? annots : null;
 }
 
-// 1 つの参照とその外観・ポップアップをコンテキストから消す。消し忘れると孤児が
+// 1 つの参照とポップアップをコンテキストから消し、外観の参照を appearances へ集める（消すのは dropUnused）。消し忘れると孤児が
 // 残り、保存のたびに膨らむ（spec-4-1 事前調査 C）。フォントは消さない（他の注釈と
 // 共有かもしれない。spec-4-2 確定事項24）。
-function deleteAnnot(context, ref, { PDFName }) {
+function deleteAnnot(context, ref, appearances) {
   const annot = context.lookup(ref);
   const ap = context.lookup(pick(annot, '/AP'));
   const normal = pick(ap, '/N');
   if (typeof normal?.objectNumber === 'number')
-    context.delete(normal);
+    appearances.push(normal);
   const popup = pick(annot, '/Popup');
   if (typeof popup?.objectNumber === 'number')
     context.delete(popup);
   context.delete(ref);
   return popup;
+}
+
+// 値の中から直接指している参照を into に集める（指す先までは辿らない）。
+function collectRefs(value, into) {
+  if (typeof value?.objectNumber === 'number')
+    into.add(value.toString());
+  else if (typeof value?.asArray === 'function')
+    value.asArray().forEach((item) => collectRefs(item, into));
+  else if (typeof value?.entries === 'function')
+    value.entries().forEach(([, item]) => collectRefs(item, into));
+  else if (typeof value?.dict?.entries === 'function')
+    collectRefs(value.dict, into);
+}
+
+// 外した注釈の外観のうち、ほかから使われていないものだけを消す。同じスタンプを複数置く PDF では、注釈が外観を共有していて、無条件に
+// 消すと残した注釈まで見えなくなっていた（docs/07 決定113 ⑮）。
+function dropUnused(context, appearances) {
+  if (appearances.length === 0)
+    return;
+  const used = new Set();
+  for (const [, value] of context.enumerateIndirectObjects())
+    collectRefs(value, used);
+  for (const ref of appearances) {
+    if (!used.has(ref.toString()))
+      context.delete(ref);
+  }
 }
 
 // remove[] の注釈を全ページの /Annots から外す。無いものは黙って飛ばす。
@@ -48,6 +74,7 @@ function removeAnnotations(doc, remove, tools) {
   if (targets.length === 0)
     return 0;
   const context = doc.context;
+  const appearances = [];
   let removed = 0;
   for (const page of doc.getPages()) {
     const annots = annotsOf(page, context, PDFName);
@@ -62,7 +89,7 @@ function removeAnnotations(doc, remove, tools) {
         continue;
       }
       removed += 1;
-      const popup = deleteAnnot(context, ref, tools);
+      const popup = deleteAnnot(context, ref, appearances);
       if (popup !== undefined)
         popups.push(popup);
     }
@@ -71,6 +98,7 @@ function removeAnnotations(doc, remove, tools) {
     if (remaining.length !== annots.asArray().length)
       page.node.set(PDFName.of('Annots'), context.obj(remaining));
   }
+  dropUnused(context, appearances);
   return removed;
 }
 

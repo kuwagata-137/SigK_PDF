@@ -249,9 +249,8 @@ test('前からあった .bak は、転んでも消さない', async () => {
     });
     assert.equal(result.phase, 'replace');
     assert.equal(fs.existsSync(backupPathFor(target)), true, 'ユーザーの退避を巻き添えにしない');
-    // 中身は「いまの元ファイル」に置き換わる。まだ書いていないので元と同じであり、
-    // 退避としては正しい状態のままである。
-    assert.equal(fs.readFileSync(backupPathFor(target), 'utf8'), 'OLD');
+    // 保存できていないので、前の控えの中身もそのまま残す（docs/07 決定113 ⑧）。
+    assert.equal(fs.readFileSync(backupPathFor(target), 'utf8'), 'ONE つ前の内容');
   } finally { ws.cleanup(); }
 });
 

@@ -89,6 +89,39 @@ function paletteOf(colorMap, bits) {
   return palette;
 }
 
+// タイル形式を 1 枚ずつ伸長し、画像の並びへ写す（docs/07 決定113 ⑰）。utif はタイルでも、横の差分（Predictor 2）と 16bit の
+// 並べ替えを画像の幅と行数で当てるため、タイルの幅が画像と違うと絵が崩れる。タイル 1 枚を「タイルの大きさの画像」として渡せば、
+// 圧縮の種類によらず正しい幅で当たる。
+function decodeTiles(buffer, img) {
+  const width = img.t256[0];
+  const height = img.t257[0];
+  const tileWidth = img.t322[0];
+  const tileHeight = img.t323[0];
+  const bits = (img.t258?.[0] ?? 1) * (img.t277?.[0] ?? img.t258?.length ?? 1);
+  const across = Math.ceil(width / tileWidth);
+  const down = Math.ceil(height / tileHeight);
+  if (img.t324.length < across * down || (tileWidth * bits) % 8 !== 0)
+    throw new Error('タイルの並びが画像の大きさと合いません');
+  const rowBytes = Math.ceil(width * bits / 8);
+  const tileRowBytes = tileWidth * bits / 8;
+  const data = new Uint8Array(rowBytes * height);
+  const { t322, t323, t324, t325, ...common } = img;
+  for (let index = 0; index < across * down; index += 1) {
+    const tile = {
+      ...common, t256: [tileWidth], t257: [tileHeight], t278: [tileHeight], t273: [t324[index]], ...(t325 === undefined ? {} : { t279: [t325[index]] }),
+    };
+    loadUtif().decodeImage(buffer, tile);
+    // JPEG では、伸長のあとで色の解釈（t262）が替わる。
+    img.t262 = tile.t262;
+    const left = (index % across) * tileRowBytes;
+    const top = Math.floor(index / across) * tileHeight;
+    const length = Math.min(tileRowBytes, rowBytes - left);
+    for (let row = 0; row < tileHeight && top + row < height; row += 1)
+      data.set(tile.data.subarray(row * tileRowBytes, row * tileRowBytes + length), (top + row) * rowBytes + left);
+  }
+  Object.assign(img, { width, height, data });
+}
+
 // 伸長した img.data を pixels（確定事項8）に読み替える。
 function interpret(img) {
   const bits = img.t258?.[0] ?? 1;
@@ -134,8 +167,15 @@ function decodeTiff(bytes, { frame = 0 } = {}) {
   const img = { ...ifd };
   if (img.t259?.[0] === 32946)
     img.t259 = [8];                                // Deflate の旧番号は同じ伸長器で読める
+  // 1 本の帯の行数は、仕様の既定が 4294967295（全部で 1 本）である。utif はこの数だけ回るので、画像の高さに丸める（決定113 ⑰）。
+  const rows = img.t278?.[0];
+  if (rows !== undefined && !(rows > 0 && rows <= img.t257?.[0]))
+    img.t278 = [img.t257?.[0]];
   try {
-    loadUtif().decodeImage(arrayBufferOf(bytes), img);
+    if (Array.isArray(img.t324))
+      decodeTiles(arrayBufferOf(bytes), img);
+    else
+      loadUtif().decodeImage(arrayBufferOf(bytes), img);
   } catch (error) {
     return failure(BROKEN, error);
   }

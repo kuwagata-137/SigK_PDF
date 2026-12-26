@@ -149,6 +149,8 @@ contextBridge.exposeInMainWorld('appCloseAPI', {
   available: true,
   // 未保存のタブ数を知らせる。返事は要らない。
   setDirty: (count) => ipcRenderer.send('app:dirty', count),
+  // 画面の中で書き出しが走っているか（PDF→画像など。ワーカーの処理はメインが知っている）。
+  setBusy: (busy) => ipcRenderer.send('app:busy', busy === true),
   // 終了しようとしている合図。
   onCloseRequest: (callback) => {
     ipcRenderer.removeAllListeners('app:closeRequest');

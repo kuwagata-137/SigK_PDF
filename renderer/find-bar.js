@@ -43,16 +43,20 @@
   function render(view) {
     if (el === null)
       return false;
-    el.count.classList.toggle('none', view.total === 0 && view.term.trim().length > 0 && !view.loading);
+    el.count.classList.toggle('none', view.total === 0 && view.term.trim().length > 0 && !view.loading && view.ready);
 
     if (view.loading)
       el.count.textContent = '検索中…';
-    else if (view.term.trim().length === 0)
+    // まだ取り出していない間は、件数が分からないので「0 件」と表示しない（docs/07 決定113 ③）。
+    else if (view.term.trim().length === 0 || !view.ready)
       el.count.textContent = '';
     else if (view.total === 0)
       el.count.textContent = '0 件';
     else
       el.count.textContent = `${view.current + 1} / ${view.total}`;
+    // 読み取れないページがあったことも、件数と一緒に表示する。
+    if (!view.loading && view.ready && view.failed > 0 && view.term.trim().length > 0)
+      el.count.textContent += `（${view.failed} ページは検索できません）`;
     return true;
   }
 

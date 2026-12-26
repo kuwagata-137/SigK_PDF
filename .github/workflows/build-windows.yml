@@ -21,6 +21,10 @@ jobs:
         # 立てると electron-builder が本体を見つけられずビルドが落ちる。
         run: npm install
 
+      # test.yml とは別に動くので、テストに失敗したコードのインストーラーを作らないよう、ここでも回す（docs/07 決定113 ⑪）。
+      - name: テストを回す
+        run: npm test
+
       - name: インストーラーを作る
         run: npm run dist
 

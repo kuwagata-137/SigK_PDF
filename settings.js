@@ -230,13 +230,37 @@ function createSettingsStore({ dir, fileName = 'settings.json', onError = () => 
 
   const filePath = path.join(dir, fileName);
   let current = structuredClone(DEFAULTS);
+  // 設定ファイルはあるのに読めなかったか。読めるまでは書かない（既定値で上書きして、履歴と設定を失わないため。docs/07 決定113 ⑦）。
+  let unread = false;
+  // 読めない間に変えた値。読めたら重ねる。
+  let changed = {};
+
+  // 読めなかった設定を、もう一度読む。使う前と書く前に呼ぶ。
+  function recover() {
+    if (!unread)
+      return;
+    const patch = changed;
+    load();
+    if (unread) {
+      changed = patch;
+      current = mergeDefaults({ ...current, ...patch });
+    } else if (Object.keys(patch).length > 0) {
+      current = mergeDefaults({ ...current, ...patch });
+    }
+  }
 
   function load() {
+    const failedBefore = unread;
+    unread = false;
+    changed = {};
     let text;
     try {
       text = fs.readFileSync(filePath, 'utf8');
-    } catch {
-      // 初回起動。エラーではない。
+    } catch (error) {
+      // 無いのは初回起動で、エラーではない。ほかのアプリが使っているなどで読めないときは、あとで読み直す。
+      unread = error?.code !== 'ENOENT';
+      if (unread && !failedBefore)
+        onError({ level: 'warn', message: '設定ファイルを読めないため、いったん既定値で動かします', stack: error?.stack, context: { filePath, code: error?.code ?? null } });
       current = structuredClone(DEFAULTS);
       return current;
     }
@@ -256,15 +280,22 @@ function createSettingsStore({ dir, fileName = 'settings.json', onError = () => 
   }
 
   function get() {
+    recover();
     return current;
   }
 
   function set(patch) {
+    recover();
+    if (unread)
+      changed = { ...changed, ...patch };
     current = mergeDefaults({ ...current, ...patch });
     return current;
   }
 
   function save() {
+    recover();
+    if (unread)
+      return false;
     try {
       writeFileAtomic(filePath, `${JSON.stringify(current, null, 2)}\n`);
       return true;

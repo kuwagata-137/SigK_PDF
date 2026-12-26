@@ -15,6 +15,8 @@
     matchCase: false,
     // ページごとの item 文字列。文書につき1度だけ取る（確定事項2）。
     pages: null,
+    // 取り出せなかったページの数（docs/07 決定113 ③）。
+    failed: 0,
     pending: null,
     loading: false,
     matches: [],
@@ -57,6 +59,7 @@
       current: state.current,
       page: match === undefined || match === null ? -1 : match.page,
       ready: state.pages !== null,
+      failed: state.failed,
     };
   }
 
@@ -87,8 +90,10 @@
 
     state.pending = (async () => {
       const pages = [];
-      try {
-        for (let number = 1; number <= pageCount; number += 1) {
+      let failed = 0;
+      for (let number = 1; number <= pageCount; number += 1) {
+        // 取り出せないページは飛ばし、ほかのページは検索する（docs/07 決定113 ③）。
+        try {
           const page = await viewer().getPage(number);
           if (page === null || token !== state.textToken)
             return null;
@@ -98,14 +103,18 @@
           if (token !== state.textToken)
             return null;
           pages.push((content?.items ?? []).map((item) => (typeof item?.str === 'string' ? item.str : '')));
+        } catch (error) {
+          if (token !== state.textToken)
+            return null;
+          report(error);
+          failed += 1;
+          pages.push([]);
         }
-      } catch (error) {
-        report(error);
-        return null;
       }
       if (token !== state.textToken)
         return null;
       state.pages = pages;
+      state.failed = failed;
       return pages;
     })().finally(() => {
       if (token === state.textToken) {
@@ -135,6 +144,15 @@
       byPage.set(match.page, list);
     }
     return byPage;
+  }
+
+  // 取り出しが終わる前にタブを移ると、取り出しをやめる（spec-1-4 確定事項5）。戻ったら検索し直す。読んでいた位置は動かさない
+  // （docs/07 決定113 ③）。withActive が一時的に映しただけのタブでは始めないよう、映し終えてから今の状態を見る。
+  function resume() {
+    Promise.resolve().then(() => {
+      if (state.pages === null && state.pending === null && state.term.trim() !== '' && root.SigK.findBar?.isOpen() === true)
+        run(state.term, { move: false });
+    });
   }
 
   async function run(term, options = {}) {
@@ -168,7 +186,7 @@
     state.byPage = indexMatches(matches);
     state.current = matches.length === 0 ? -1 : 0;
     repaint();
-    if (state.current >= 0)
+    if (state.current >= 0 && options.move !== false)
       reveal(state.current);
     return notify();
   }
@@ -321,6 +339,7 @@
     state.searchToken += 1;
     state.pending = null;
     state.pages = null;
+    state.failed = 0;
     state.loading = false;
     state.term = '';
     state.matchCase = false;
@@ -336,6 +355,7 @@
       term: state.term,
       matchCase: state.matchCase,
       pages: state.pages,
+      failed: state.failed,
       matches: state.matches,
       current: state.current,
       open: root.SigK.findBar?.isOpen() ?? false,
@@ -348,6 +368,7 @@
     state.term = typeof session.term === 'string' ? session.term : '';
     state.matchCase = session.matchCase === true;
     state.pages = session.pages ?? null;
+    state.failed = session.failed ?? 0;
     state.matches = Array.isArray(session.matches) ? session.matches : [];
     state.byPage = indexMatches(state.matches);
     state.current = Number.isInteger(session.current) ? session.current : -1;
@@ -356,6 +377,7 @@
     if (session.open === true)
       root.SigK.findBar?.open({ restore: true });
     notify();
+    resume();
     return true;
   }
 

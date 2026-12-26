@@ -89,8 +89,12 @@
     if (save === undefined)
       return false;
     const tabs = root.SigK.tabs;
-    if (id !== null && tabs.activeId() !== id)
-      tabs.activate(id);
+    // 走っている保存などが終わるのを待ってから保存する（spec-1-6 確定事項9・34。docs/07 決定113 ④）。待たずに頼むと断られ、
+    // 理由を出さないまま閉じるのをやめていた。
+    while (save.isBusy() || tabs.isOpening())
+      await (save.isBusy() ? save.whenIdle() : tabs.whenIdle());
+    if (id !== null && tabs.activeId() !== id && tabs.activate(id) !== true)
+      return false;
     const result = await save.saveActive();
     return result?.ok === true && (id === null || !tabs.isDirty(id));
   }

@@ -599,7 +599,7 @@ async function createShell({
       open: async () => openResults.shift() ?? { canceled: true },
       read: async (filePath) => files[filePath]
         ?? openResults.shift()
-        ?? { error: '読み込み結果が用意されていません。' },
+        ?? { error: '読み込み結果が用意されていません。', code: 'ENOENT' },
       // 紙全体の大きさ（spec-4b-6a 確定事項9）。実際に読むのはワーカーなので、ここは届いた spec と返す結果だけを扱う。
       readBoxes: async (spec) => {
         boxesCalls.push(structuredClone(spec ?? {}));

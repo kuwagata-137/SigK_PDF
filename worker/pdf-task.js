@@ -137,6 +137,7 @@ async function runSave(spec, { fsLike = fs, advance = () => {} } = {}) {
     pruned: applied.pruned,
     // 前からある控えを消せなかった（spec-4b-6b 確定事項23。画面が通知バーで知らせる）。
     backupLeft: written.backupLeft === true,
+    backupMissed: written.backupMissed === true,
   };
 }
 
@@ -178,7 +179,9 @@ if (process.parentPort !== undefined && process.parentPort !== null) {
     try {
       result = await runTask(message.spec, { send });
     } catch (error) {
-      result = failure('保存中に予期しない問題が起きましたが、元のファイルは変更していません。', error, { unexpected: true });
+      result = failure(message.spec?.target === undefined && message.spec?.targets === undefined
+        ? '処理中に予期しない問題が起きました。'
+        : '処理中に予期しない問題が起きましたが、元のファイルは変更していません。', error, { unexpected: true });
     }
     send({ type: 'done', taskId: message.taskId, result });
   });
