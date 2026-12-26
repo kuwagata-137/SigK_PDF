@@ -17,7 +17,9 @@ const { createContentNames } = require('./content-names.js');
 
 const CATEGORIES = new Set(['ExtGState', 'ColorSpace', 'Pattern', 'Shading', 'XObject', 'Font', 'Properties']);
 // 中に内容の流れを持ち得る種類（子を辿る先）。
-const OWNERS = ['XObject', 'Pattern', 'Font'];
+const OWNERS = ['XObject', 'Pattern', 'Font', 'ExtGState'];
+// 名前を書かずに使われる資源（ISO 32000-1 の 8.6.5.6）。流れに名前が出てこないので、いつも残す（docs/07 決定113 ⑫）。
+const IMPLICIT = new Set(['DefaultGray', 'DefaultRGB', 'DefaultCMYK']);
 
 function createNarrower(doc, tools) {
   const { PDFName, PDFDict, PDFArray, PDFRef, PDFStream } = tools;
@@ -28,6 +30,16 @@ function createNarrower(doc, tools) {
   const dictOf = (value) => (value instanceof PDFStream ? value.dict : value instanceof PDFDict ? value : null);
   const done = new Set();
   let skipped = 0;
+
+  // 資源の項の中で、内容の流れを持つもの。グラフィックスの状態（ExtGState）は、透明のマスク（/SMask の /G）のフォームを使う
+  // （docs/07 決定113 ⑫）。ほかの種類は、項そのもの。
+  function childOf(category, value) {
+    const item = resolve(value);
+    if (category !== 'ExtGState')
+      return item;
+    const mask = resolve(dictOf(item)?.get(key('SMask')));
+    return mask instanceof PDFDict ? resolve(mask.get(key('G'))) : undefined;
+  }
 
   // 自分の /Resources を持たず、親の /Resources を使う子か。
   function borrows(value) {
@@ -48,7 +60,7 @@ function createNarrower(doc, tools) {
         if (!(group instanceof PDFDict))
           continue;
         for (const [entry, value] of group.entries()) {
-          const child = resolve(value);
+          const child = childOf(category, value);
           if (!used.has(entry.decodeText()) || visited.has(child) || !borrows(child))
             continue;
           visited.add(child);
@@ -73,7 +85,7 @@ function createNarrower(doc, tools) {
       }
       const kept = ctx.obj({});
       for (const [entry, item] of group.entries()) {
-        if (used.has(entry.decodeText()))
+        if (used.has(entry.decodeText()) || (category.decodeText() === 'ColorSpace' && IMPLICIT.has(entry.decodeText())))
           kept.set(entry, item);
       }
       copy.set(category, kept);
@@ -88,18 +100,19 @@ function createNarrower(doc, tools) {
       if (!(group instanceof PDFDict))
         continue;
       for (const value of group.values())
-        narrowOwn(resolve(value));
+        narrowOwn(childOf(category, value));
     }
   }
 
   // owner（ページ・フォーム・模様・Type3・外観）の /Resources を絞る。1 度だけ。resources を渡せばそれを使う（ページが受け継ぐ分）。
+  // extra は、流れのほかに使う名前。null（読み取れなかった）なら絞らない。
   function narrow(owner, resources, extra = new Set()) {
     const dict = dictOf(owner);
     if (dict === null || done.has(dict) || !(resources instanceof PDFDict))
       return;
     done.add(dict);
     const names = namesOf(owner);
-    const copy = names === null ? null : narrowedCopy(resources, new Set([...names, ...extra]));
+    const copy = names === null || extra === null ? null : narrowedCopy(resources, new Set([...names, ...extra]));
     if (copy === null)
       skipped += 1;
     dict.set(key('Resources'), copy ?? resources);
@@ -143,14 +156,16 @@ function createNarrower(doc, tools) {
 
   // 1 ページ。replaced（画像に差し替えたページ）は外観だけ絞る。/Resources を持たない外観は、ページの /Resources の名前に足す。
   function narrowPage(page, replaced) {
-    const extra = new Set();
+    let extra = new Set();
     for (const stream of appearancesOf(page)) {
       if (stream.dict.has(key('Resources'))) {
         narrowOwn(stream);
         continue;
       }
       const names = namesOf(stream);
-      for (const name of names ?? [])
+      if (names === null)
+        extra = null;
+      for (const name of extra === null ? [] : names)
         extra.add(name);
     }
     if (!replaced)
@@ -181,4 +196,11 @@ function narrowResources(doc, replaced, tools) {
   return { skipped: narrower.skipped() };
 }
 
-module.exports = { narrowResources };
+// pages（まだページ木に入れていない、複製したページ）だけを絞る（copy-pages.js。docs/07 決定114 ①）。
+function narrowPages(doc, pages, tools) {
+  const narrower = createNarrower(doc, tools);
+  for (const page of pages)
+    narrower.narrowPage(page.node, false);
+}
+
+module.exports = { narrowResources, narrowPages };

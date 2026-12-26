@@ -12,6 +12,7 @@ const { pruneDestinations } = require('./op-outline.js');
 const { applyAnnotations } = require('./op-annotate.js');
 const { createFontSource } = require('./font-embed.js');
 const { applyMosaics, unpaintedSources } = require('./op-mosaic.js');
+const { eraseRemovedPages } = require('./removed-pages.js');
 const { PDFDocument, TOOLS, insertReader } = require('./pdf-io.js');
 
 // テキスト注釈の同梱フォント（spec-4-2 確定事項22・23）。読むのはテキストのある保存の
@@ -49,9 +50,15 @@ async function applyForSave(doc, pages, inserts, fsLike, annotations, mosaics = 
   if (mosaicked.ok !== true)
     return mosaicked;
 
+  const original = [...doc.getPages()];
   const applied = applyPlan(doc, pages, { inserted: prepared.pages, tools: TOOLS });
   if (applied.ok !== true)
     return applied;
+  // モザイクのある保存では、削除したページの中身も残さない（docs/07 決定113 ⑫）。モザイクの無い保存の振る舞いは変えない。
+  if (mosaicked.count > 0) {
+    const used = new Set(pages.map((entry) => entry.src));
+    eraseRemovedPages(doc, original.filter((_page, index) => !used.has(index)), doc.getPages(), TOOLS);
+  }
   rebuildLabels(doc, pages, labelsBefore, TOOLS);
   // 削除で飛び先を失ったしおりから /Dest と /A を落とす（見出しは残す）。
   return { ok: true, doc, pages: applied.pages, pruned: pruneDestinations(doc, TOOLS), mosaics: mosaicked.count };
@@ -73,7 +80,7 @@ async function applyForExtract(doc, pages, annotations, mosaics = []) {
   const mosaicked = await applyMosaics(doc, mosaics, TOOLS);
   if (mosaicked.ok !== true)
     return mosaicked;
-  const extracted = await extractPages(doc, pages, { PDFDocument, PDFName: TOOLS.PDFName });
+  const extracted = await extractPages(doc, pages, { PDFDocument, PDFName: TOOLS.PDFName, tools: TOOLS });
   if (extracted.ok !== true)
     return extracted;
   rebuildLabels(extracted.doc, pages, labelsBefore, TOOLS);
@@ -89,7 +96,7 @@ async function applyForCopy(doc, pages, inserts, reader, annotations) {
   const annotated = await applyAnnotations(doc, annotations, TOOLS, { fontSource });
   if (annotated.ok !== true)
     return annotated;
-  return extractPages(doc, pages, { PDFDocument, PDFName: TOOLS.PDFName, inserted: prepared.pages });
+  return extractPages(doc, pages, { PDFDocument, PDFName: TOOLS.PDFName, tools: TOOLS, inserted: prepared.pages });
 }
 
 module.exports = { applyForSave, applyForExtract, applyForCopy };

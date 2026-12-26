@@ -230,7 +230,7 @@ test('ワーカーを起動できなければ、その旨を返す', async () =>
   const { utilityProcess } = fakeUtilityProcess(() => {}, { forkThrows: true });
   const runner = createTaskRunner({ utilityProcess, workerPath: 'w.js', onError: (e) => logged.push(e) });
   const result = await runner.run('t1', { target: 'a.pdf' }, {});
-  assert.deepEqual(result, { error: '保存処理を開始できませんでした。' });
+  assert.deepEqual(result, { error: '処理を開始できませんでした。' });
   assert.equal(logged.length, 1);
 });
 
@@ -265,7 +265,7 @@ test('結果が返らないまま done が来たら、そう言う', async () =>
   });
   const runner = createTaskRunner({ utilityProcess, workerPath: 'w.js' });
   const result = await runner.run('t1', { target: 'a.pdf' }, {});
-  assert.match(result.error, /結果が返りませんでした/);
+  assert.match(result.error, /結果を受け取れませんでした/);
 });
 
 // 時間の上限（spec-4b-1a 確定事項21）。注釈の辞書の読み戻しは、答えが無ければ 10 秒で打ち切る。

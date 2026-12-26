@@ -62,6 +62,30 @@
     }
   }
 
+  // 差し込み先（押した時のタブと、ページの並びの参照）。準備の間に別のタブへ移っても、元のタブへ入れる（docs/07 決定113 ①）。
+  function targetNow() {
+    return { tabId: root.SigK.tabs?.activeId?.() ?? null, plan: viewer().peek()?.plan ?? null };
+  }
+
+  function isShowing(target) {
+    return (root.SigK.tabs?.activeId?.() ?? null) === target.tabId;
+  }
+
+  // 差し込み先がそのまま残っているか。タブが閉じられた・並びが変わった（at がずれる）なら false。
+  function isIntact(target) {
+    const plan = isShowing(target) ? viewer().peek()?.plan : root.SigK.tabs.peek(target.tabId)?.plan;
+    return target.plan !== null && plan === target.plan;
+  }
+
+  // 差し込み先のタブで work を同期で呼ぶ。ほかのファイルの読み込みの途中なら、終わるのを待つ。差し込み先が変わっていたら undefined。
+  async function onTarget(target, work) {
+    while (root.SigK.tabs?.isOpening?.() === true)
+      await root.SigK.tabs.whenIdle();
+    if (!isIntact(target))
+      return undefined;
+    return target.tabId === null ? work() : root.SigK.tabs.withActive(target.tabId, work);
+  }
+
   async function run() {
     if (root.SigK.save?.isBusy() === true)
       return { error: '現在、保存中です。' };
@@ -75,6 +99,7 @@
       return { error: picked?.error ?? '差し込むファイルを指定できませんでした。' };
 
     const at = insertAt();
+    const target = targetNow();
     const built = await root.SigK.save.runTask({
       kind: 'insert-preview',
       path: picked.path,
@@ -100,28 +125,37 @@
 
     // 入れた後に見えるページを、並びに入れる前に描いておく（docs/07 決定99 ②。入れた直後に白い枠を表示しない）。時間の上限
     // （viewer.prepareInserts）を過ぎたら、今までどおり入れた後に描く。
-    await viewer().prepareInserts?.({ at, pages: built.pages.map((size, index) => ({ doc, number: index + 1, size })) });
+    if (isShowing(target) && isIntact(target))
+      await viewer().prepareInserts?.({ at, pages: built.pages.map((size, index) => ({ doc, number: index + 1, size })) });
 
     // 1つの PDF から複数ページ来ることがある。控えはページごとに作り、
     // pdf.js の文書は共有する（畳むのは viewer が実体ごとに1回だけ行う）。
     // 差し込んだときの元の印も控える。保存のときにワーカーが照らす（spec-6-1 確定事項C-8）。
-    const numbers = viewer().addInserts(built.pages.map((size, index) => ({
-      path: picked.path,
-      page: index,
-      size,
-      doc,
-      expect: built.signature ?? null,
-    })));
+    const numbers = await onTarget(target, () => {
+      const added = viewer().addInserts(built.pages.map((size, index) => ({
+        path: picked.path,
+        page: index,
+        size,
+        doc,
+        expect: built.signature ?? null,
+      })));
 
-    const plan = viewer().getPlan();
-    const next = [
-      ...plan.slice(0, at),
-      ...numbers.map((insert) => ({ insert, rotate: 0 })),
-      ...plan.slice(at),
-    ];
-    // 1回の操作で1世代（spec-1-5 確定事項13）。undo で戻せる。
-    const after = numbers.map((_number, index) => at + index);
-    root.SigK.pageEdit.commit(next, { before: [], after });
+      const plan = viewer().getPlan();
+      const next = [
+        ...plan.slice(0, at),
+        ...added.map((insert) => ({ insert, rotate: 0 })),
+        ...plan.slice(at),
+      ];
+      // 1回の操作で1世代（spec-1-5 確定事項13）。undo で戻せる。
+      const after = added.map((_number, index) => at + index);
+      root.SigK.pageEdit.commit(next, { before: [], after });
+      return added;
+    });
+    if (numbers === undefined) {
+      viewer().releaseDocument(doc);
+      banner().show('準備中にタブが閉じられたか、ページの並びが変わったため、差し込みを中止しました。もう一度操作してください。', { tone: 'warn' });
+      return { canceled: true };
+    }
 
     // 成功は失敗ではないので赤く塗らない（決定48）。通知バーの既定の色は失敗の赤である。
     banner().show(`${numbers.length} ページを差し込みました。`, { autoHideMs: 2500, tone: 'info' });

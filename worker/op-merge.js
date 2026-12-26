@@ -19,6 +19,7 @@
 
 const { readLabels, writeLabels } = require('./op-page-labels.js');
 const { cleanInsertedPage } = require('./op-insert.js');
+const { copySelectedPages } = require('./copy-pages.js');
 
 const { failure } = require('./task-failure.js');
 // 選んだページ番号（0 始まり）がその文書に収まっているか。null は全ページ。
@@ -67,9 +68,8 @@ async function mergeDocuments(entries, tools, { describeLoadFailure = () => '読
     if (sourceLabels !== null)
       anyLabels = true;
 
-    const copied = await doc.copyPages(source, selected.pages);
+    const copied = await copySelectedPages(doc, source, selected.pages, { clean: (page) => cleanInsertedPage(page, tools), tools });
     copied.forEach((page, at) => {
-      cleanInsertedPage(page, tools);
       doc.addPage(page);
       labels.push(sourceLabels?.[selected.pages[at]] ?? '');
     });

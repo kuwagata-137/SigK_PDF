@@ -15,6 +15,7 @@
 
 const { readLabels, writeLabels } = require('./op-page-labels.js');
 const { cleanInsertedPage } = require('./op-insert.js');
+const { copySelectedPages } = require('./copy-pages.js');
 
 function validateParts(parts, pageCount) {
   if (!Array.isArray(parts) || parts.length === 0)
@@ -41,11 +42,8 @@ async function splitDocument(source, parts, tools, { onPart = async () => ({ ok:
 
   for (const [index, part] of parts.entries()) {
     const doc = await PDFDocument.create();
-    const copied = await doc.copyPages(source, part);
-    copied.forEach((page) => {
-      cleanInsertedPage(page, tools);
-      doc.addPage(page);
-    });
+    const copied = await copySelectedPages(doc, source, part, { clean: (page) => cleanInsertedPage(page, tools), tools });
+    copied.forEach((page) => doc.addPage(page));
     if (labels !== null)
       writeLabels(doc, part.map((page) => labels[page] ?? ''), tools);
 

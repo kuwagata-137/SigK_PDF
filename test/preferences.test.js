@@ -91,7 +91,7 @@ test('outputFolderOf は、ユーザーのファイルへ書く実行の行き�
 function fakeSettings(initial = {}) {
   let current = mergeDefaults(initial);
   let saves = 0;
-  return { get: () => current, set: (patch) => { current = mergeDefaults({ ...current, ...patch }); return current; }, save: () => { saves += 1; return true; }, saves: () => saves };
+  return { get: () => current, set: (patch) => { current = mergeDefaults({ ...current, ...(typeof patch === 'function' ? patch(current) : patch) }); return current; }, save: () => { saves += 1; return true; }, saves: () => saves };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));

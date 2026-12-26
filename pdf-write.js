@@ -33,6 +33,11 @@ function backupPathFor(target) {
   return `${target}${BACKUP_SUFFIX}`;
 }
 
+// 控えを作っている途中の名前。直接 .bak へ写すと、途中で失敗したときに前の控えが壊れる（docs/07 決定113 ⑧）。
+function backupTempPathFor(target) {
+  return `${backupPathFor(target)}${TEMP_SUFFIX}`;
+}
+
 // 開いたときと保存する直前で、元ファイルが外から書き換えられていないかを見る。
 // 内容のハッシュまでは取らない。200MB を保存のたびに読み直すことになるうえ、
 // 「気づかず上書きする」を防ぐ目的にはサイズと更新時刻で足りる。
@@ -111,14 +116,25 @@ async function removeStaleBackup(target, fsLike) {
   return (await readSignature(backup, { fsLike })) === null;
 }
 
+// 写し終えた控えを .bak にする。できなければ false（本体の保存は済んでいるので、保存は成功のまま知らせる）。
+async function promote(from, to, fsLike) {
+  try {
+    await fsLike.promises.rename(from, to);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // bytes を target へ書く。
 //
 //   makeBackup … 上書きのときだけ true。名前を付けて保存では元ファイルを
 //                触らないので false（確定事項18）。
 //   dropBackup … モザイクを含む上書き（spec-4b-6b 確定事項23。決定64 ⑧）。控えを作らず、書けたら前からある控えを消す。
 //                消せなければ backupLeft: true を返す（保存は成功のまま）。
+//   onReplaced … 本体を置き換えた直後に呼ぶ。
 //   expect     … 開いたときの signature。渡すと、書く前に照合する。
-async function writeDocument(target, bytes, { makeBackup = false, dropBackup = false, expect = null, fsLike = fs } = {}) {
+async function writeDocument(target, bytes, { makeBackup = false, dropBackup = false, expect = null, fsLike = fs, onReplaced = () => {} } = {}) {
   const temp = tempPathFor(target);
   const current = await readSignature(target, { fsLike });
   const replacing = current !== null;
@@ -132,8 +148,8 @@ async function writeDocument(target, bytes, { makeBackup = false, dropBackup = f
     return { error: describeWriteFailure({ code: 'EPERM' }, 'permission'), code: 'EPERM', phase: 'permission' };
 
   const backup = replacing && makeBackup && !dropBackup ? backupPathFor(target) : null;
-  // 前回の保存で作られた .bak は、今回の保存が転んでも消してはいけない。
-  const backupExisted = backup === null ? false : (await readSignature(backup, { fsLike })) !== null;
+  // 控えは別名へ写しておき、本体を置き換えたあとで .bak にする。前の控えは、保存できたときだけ替わる（確定事項89）。
+  const backupTemp = backup === null ? null : backupTempPathFor(target);
 
   let phase = 'temp';
   try {
@@ -141,23 +157,25 @@ async function writeDocument(target, bytes, { makeBackup = false, dropBackup = f
 
     if (backup !== null) {
       phase = 'backup';
-      await fsLike.promises.copyFile(target, backup);
+      await fsLike.promises.copyFile(target, backupTemp);
     }
 
     phase = 'replace';
     await fsLike.promises.rename(temp, target);
 
+    // ここから先で止められても、保存は済んでいる。止めた側（task-runner.js）が「変更していません」と言わないように知らせる。
+    onReplaced();
+    const backupMissed = backup !== null && !(await promote(backupTemp, backup, fsLike));
     const saved = await readSignature(target, { fsLike });
     const backupLeft = replacing && dropBackup ? !(await removeStaleBackup(target, fsLike)) : false;
-    return { ok: true, path: target, backup, bytes: bytes.length, signature: saved, backupLeft };
+    return { ok: true, path: target, backup: backupMissed ? null : backup, bytes: bytes.length, signature: saved, backupLeft, backupMissed };
   } catch (error) {
-    // 転んだら、こちらが作ったものは残さない。元からあった .bak には触れない。
-    if (backup !== null && !backupExisted)
-      await removeQuietly(backup, fsLike);
     return { error: describeWriteFailure(error, phase), code: error?.code ?? null, phase };
   } finally {
     // 成否にかかわらず消す。rename が通っていれば temp はもう無い（確定事項16）。
     await removeQuietly(temp, fsLike);
+    if (backupTemp !== null)
+      await removeQuietly(backupTemp, fsLike);
   }
 }
 
@@ -166,6 +184,7 @@ module.exports = {
   BACKUP_SUFFIX,
   tempPathFor,
   backupPathFor,
+  backupTempPathFor,
   signatureOf,
   signaturesMatch,
   readSignature,

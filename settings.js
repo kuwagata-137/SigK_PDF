@@ -230,13 +230,39 @@ function createSettingsStore({ dir, fileName = 'settings.json', onError = () => 
 
   const filePath = path.join(dir, fileName);
   let current = structuredClone(DEFAULTS);
+  // 設定ファイルはあるのに読めなかったか。読めるまでは書かない（既定値で上書きして、履歴と設定を失わないため。docs/07 決定113 ⑦）。
+  let unread = false;
+  // 読めない間の変更（今の設定 → 変える値）。読めたら、読んだ設定に順に当て直す。値で持つと、既定値から作った履歴や画面の設定の全体で
+  // 元の値を上書きしてしまう（docs/07 決定114 ⑭）。
+  let changes = [];
+
+  // 読めなかった設定を、もう一度読む。使う前と書く前に呼ぶ。
+  function recover() {
+    if (!unread)
+      return;
+    const waiting = changes;
+    const shown = current;
+    load();
+    if (unread) {
+      changes = waiting;
+      current = shown;
+      return;
+    }
+    waiting.forEach(apply);
+  }
 
   function load() {
+    const failedBefore = unread;
+    unread = false;
+    changes = [];
     let text;
     try {
       text = fs.readFileSync(filePath, 'utf8');
-    } catch {
-      // 初回起動。エラーではない。
+    } catch (error) {
+      // 無いのは初回起動で、エラーではない。ほかのアプリが使っているなどで読めないときは、あとで読み直す。
+      unread = error?.code !== 'ENOENT';
+      if (unread && !failedBefore)
+        onError({ level: 'warn', message: '設定ファイルを読めないため、いったん既定値で動かします', stack: error?.stack, context: { filePath, code: error?.code ?? null } });
       current = structuredClone(DEFAULTS);
       return current;
     }
@@ -256,15 +282,28 @@ function createSettingsStore({ dir, fileName = 'settings.json', onError = () => 
   }
 
   function get() {
+    recover();
     return current;
   }
 
+  function apply(change) {
+    current = mergeDefaults({ ...current, ...change(current) });
+  }
+
+  // patch は変える値か、今の設定から変える値を返す関数。今の値を元に作るときは関数で渡す。
   function set(patch) {
-    current = mergeDefaults({ ...current, ...patch });
+    recover();
+    const change = typeof patch === 'function' ? patch : () => patch;
+    if (unread)
+      changes.push(change);
+    apply(change);
     return current;
   }
 
   function save() {
+    recover();
+    if (unread)
+      return false;
     try {
       writeFileAtomic(filePath, `${JSON.stringify(current, null, 2)}\n`);
       return true;

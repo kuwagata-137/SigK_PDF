@@ -15,6 +15,7 @@ const { isOpacity, textMarkOf, imageMarkOf } = require('./watermark-appearance.j
 const { parseColor } = require('./annotation-appearance.js');
 const { detectFormat, isProgressiveJpeg } = require('./image-format.js');
 const { embedImage } = require('./image-page.js');
+const { ownContents } = require('./own-contents.js');
 
 const { failure } = require('./task-failure.js');
 const WATERMARK_NAME = 'SigKWM';
@@ -136,6 +137,7 @@ async function applyWatermark(doc, { pages, mark }, TOOLS, { fontSource, readFil
       box: cropBoxOf(page), rotate: page.getRotation().angle, width, height,
       angle: mark.angle, size: mark.size, position: mark.position,
     });
+    ownContents(page, TOOLS);
     const name = matrix === null ? null : xobjectName(page, ref, TOOLS);
     if (name === null)
       return { error: `${index + 1} ページ目に透かしを配置できません。` };

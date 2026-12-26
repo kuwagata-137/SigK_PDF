@@ -31,6 +31,7 @@ const { createClipboardImageReader, clipboardFor } = require('./clipboard-image.
 const imageThumbnail = require('./image-thumbnail.js');
 const { addRecent, removeRecent, normalizeList } = require('./recent-documents.js');
 const { createTaskRunner } = require('./task-runner.js');
+const { createCloseGuard } = require('./close-guard.js');
 const { parseLaunchArgs } = require('./launch-args.js');
 const { createLaunchBatcher } = require('./launch-batch.js');
 const { openDefaultAppsSettings } = require('./default-apps-link.js');
@@ -117,6 +118,13 @@ let allowClose = false;
 let maximizedBeforeFullScreen = null;
 // アプリを終えている途中（before-quit のあと）。画面の処理が止まっても確認の窓を出さない。
 let quitting = false;
+// 画面の中で書き出しが走っているか（PDF→画像。ワーカーを使わないので、画面が知らせてくる）。
+let rendererBusy = false;
+// 画像の書き出し（ワーカーを使わず、この処理で直接書く）のうち、まだ終わっていないもの。終了する前に待つ（docs/07 決定114 ⑪）。
+const imageWrites = new Set();
+let closeGuard = null;
+// 終える前の後始末（走っているワーカーを止め、書きかけの一時ファイルを消す）が済んだか。
+let workersStopped = false;
 // 画面の処理が止まったときにしたこと（renderer-gone.js。起動確認 SIGK_SMOKE_CRASH が読む）。
 let rendererGoneOutcome = null;
 
@@ -131,6 +139,7 @@ function logError(entry) {
 // 保存と番号がぶつかったり、同じファイルへ同時に書いたりしないため。ブランチ全体の点検の直し M-3）。
 function onRendererGone(win) {
   dirtyTabCount = 0;
+  rendererBusy = false;
   launchReady = false;
   taskRunner?.cancelAll();
   rendererGoneOutcome = null;
@@ -242,6 +251,26 @@ function createMainWindow({ hidden = false } = {}) {
   win.on('enter-full-screen', () => win.webContents.send('window:fullScreenChanged', true));
   win.on('leave-full-screen', () => win.webContents.send('window:fullScreenChanged', false));
 
+  // 画面が応答しない間は、閉じる前の確認を画面に頼めない（docs/07 決定113 ⑥）。
+  let frozen = false;
+  // 書き出しを打ち切ってよいと答えたか。
+  let stopConfirmed = false;
+  win.webContents.on('unresponsive', () => { frozen = true; });
+  win.webContents.on('responsive', () => { frozen = false; });
+
+  function saveBounds() {
+    if (hidden)
+      return;
+    const normal = win.getNormalBounds();
+    settings.set({
+      window: { width: normal.width, height: normal.height, x: normal.x, y: normal.y, maximized: win.isFullScreen() ? maximizedBeforeFullScreen === true : win.isMaximized() },
+    });
+    settings.save();
+  }
+
+  // ファイルを書き出している途中か。起動確認では、押す人がいないので聞かない。
+  const isWriting = () => process.env.SIGK_SMOKE !== '1' && (rendererBusy || taskRunner?.isWriting() === true);
+
   win.on('close', (event) => {
     // 未保存があれば、閉じる前にレンダラーへ確認を頼む（確定事項56）。
     // 確認のダイアログはアプリ内の <dialog> なので、レンダラーでしか出せない。
@@ -249,6 +278,22 @@ function createMainWindow({ hidden = false } = {}) {
     // レンダラーが死んでいるときは聞けない。そのまま閉じる（聞けないせいで
     // 二度と閉じられなくなるほうが困る）。
     const canAsk = !win.webContents.isDestroyed() && !win.webContents.isCrashed();
+    if (!allowClose && dirtyTabCount > 0 && canAsk && frozen) {
+      event.preventDefault();
+      quitting = false;
+      closeGuard.askFrozen(win).then((leave) => {
+        // 待っている間に応答が戻っていたら、ふつうの確認からやり直す。
+        if (!leave || win.isDestroyed())
+          return;
+        if (!frozen) {
+          win.close();
+          return;
+        }
+        saveBounds();
+        win.destroy();
+      });
+      return;
+    }
     if (!allowClose && dirtyTabCount > 0 && canAsk) {
       event.preventDefault();
       // 確認で取りやめられたらアプリは終わらないので、「終えている途中」の印を戻す（了承されれば app.quit でまた立つ。点検の直し）。
@@ -257,13 +302,23 @@ function createMainWindow({ hidden = false } = {}) {
       return;
     }
 
-    if (hidden)
+    // 書き出している途中なら、打ち切ってよいかを聞く（spec-1-6 確定事項9。docs/07 決定113 ⑤）。
+    if (!stopConfirmed && isWriting()) {
+      event.preventDefault();
+      quitting = false;
+      // 続けることにしたら、次に閉じるときは、未保存の確認からやり直す。
+      allowClose = false;
+      closeGuard.askRunning(win).then((leave) => {
+        if (!leave || win.isDestroyed())
+          return;
+        stopConfirmed = true;
+        allowClose = true;
+        win.close();
+      });
       return;
-    const normal = win.getNormalBounds();
-    settings.set({
-      window: { width: normal.width, height: normal.height, x: normal.x, y: normal.y, maximized: win.isFullScreen() ? maximizedBeforeFullScreen === true : win.isMaximized() },
-    });
-    settings.save();
+    }
+
+    saveBounds();
   });
 
   win.on('closed', () => {
@@ -455,6 +510,10 @@ function registerIpc() {
     dirtyTabCount = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
   });
 
+  ipcMain.on('app:busy', (_event, busy) => {
+    rendererBusy = busy === true;
+  });
+
   // フルスクリーンモード（版 1.5.0 の①。renderer/fullscreen-mode.js）。ウインドウを画面全体に広げる・戻す。{ ok, fullScreen }。
   // ウインドウを表示しない起動確認（offscreen）では、ウインドウを表示させないために広げず、値だけを返す。
   // テキストの書き込みに使えるフォント（版 1.5.0 の③。font-catalog.js）。[{ id, bold }]（bold は太字の書体があるか）。
@@ -504,7 +563,14 @@ function registerIpc() {
   // 書けたら「最後に書き出したフォルダ」として覚える（spec-6-1 確定事項E-6）。
   // 画像のタブの上書き保存は、控え（.bak）と外部変更の照合を options で頼む（spec-7-1 確定事項B1）。
   ipcMain.handle('image:write', async (_event, target, bytes, options = {}) => {
-    const result = await imageIo.write(target, bytes, options);
+    const job = imageIo.write(target, bytes, options);
+    imageWrites.add(job);
+    let result;
+    try {
+      result = await job;
+    } finally {
+      imageWrites.delete(job);
+    }
     if (result?.ok === true)
       preferences.rememberWritten(target);
     return result;
@@ -581,7 +647,7 @@ function registerIpc() {
   ipcMain.handle('preferences:set', async (_event, patch) => ({ ok: true, ...(await preferences.set(patch)) }));
   ipcMain.handle('preferences:openDefaultApps', () => requestDefaultAppsSettings());
   ipcMain.handle('settings:setUi', (_event, patch) => {
-    settings.set(mergeUi(pickUi(settings.get()), patch));
+    settings.set((now) => mergeUi(pickUi(now), patch));
     settings.save();
     return { ok: true, ui: uiForRenderer() };
   });
@@ -655,14 +721,14 @@ function registerIpc() {
   }));
 
   ipcMain.handle('recent:list', () => ({ ok: true, recent: normalizeList(settings.get().recent) }));
-  ipcMain.handle('recent:add', (_event, entry) => updateRecent(addRecent(settings.get().recent, entry)));
-  ipcMain.handle('recent:remove', (_event, filePath) => updateRecent(removeRecent(settings.get().recent, filePath)));
+  ipcMain.handle('recent:add', (_event, entry) => updateRecent((recent) => addRecent(recent, entry)));
+  ipcMain.handle('recent:remove', (_event, filePath) => updateRecent((recent) => removeRecent(recent, filePath)));
 }
 
 // 履歴が変われば、保存とメニューの作り直しを必ず同時に行う。片方だけ更新すると
 // メニューだけ古いまま残る。呼び出し側が忘れないよう、この1本にまとめる。
-function updateRecent(recent) {
-  settings.set({ recent });
+function updateRecent(change) {
+  settings.set((now) => ({ recent: change(now.recent) }));
   settings.save();
   buildAppMenu();
   return { ok: true, recent: normalizeList(settings.get().recent) };
@@ -2208,6 +2274,8 @@ function start() {
     onError: logError,
   });
 
+  closeGuard = createCloseGuard({ dialog, logError });
+
   protocol.handle(APP_SCHEME, createAppProtocolHandler(ROOT_DIR));
   applySecurity(session.defaultSession);
   buildAppMenu();
@@ -2223,11 +2291,22 @@ function start() {
 }
 
 app.on('web-contents-created', (_event, contents) => hardenWebContents(contents));
-// 保存中は終了を塞いである（確定事項9）ので普通は起きないが、万一残っていたら
-// ワーカーを落として書きかけの一時ファイルも片づける。元ファイルは無傷である。
+// before-quit は、ウインドウを閉じる前の確認より先に来る。ここでワーカーを止めると、確認で終了をやめても保存が打ち切られるので、
+// 印を付けるだけにする（docs/07 決定113 ⑤）。
 app.on('before-quit', () => {
   quitting = true;
-  taskRunner?.cancelAll();
+});
+
+// ウインドウを閉じ終えた後。残っているワーカーを止め、書きかけの一時ファイルを消すまで待ってから終える。元のファイルは変わらない。
+app.on('will-quit', (event) => {
+  if (workersStopped || (imageWrites.size === 0 && taskRunner?.hasWork() !== true))
+    return;
+  event.preventDefault();
+  // 画像は途中で止められないので、書き終わるまで待つ（1 枚分）。
+  Promise.all([taskRunner?.stopAll({ timeoutMs: 3000 }), Promise.allSettled([...imageWrites])]).then(() => {
+    workersStopped = true;
+    app.quit();
+  });
 });
 
 app.on('window-all-closed', () => app.quit());

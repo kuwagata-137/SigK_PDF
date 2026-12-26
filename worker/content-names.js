@@ -16,16 +16,86 @@ function namesIn(bytes, into) {
   return into;
 }
 
+// 差分符号をほどく。扱えない形は null。
+function undoPredictor(bytes, { predictor, columns, colors, bits }) {
+  const rowBytes = Math.ceil(columns * colors * bits / 8);
+  const step = Math.max(1, Math.ceil(colors * bits / 8));
+  // 1 行が中身より長いのは壊れた値。そのまま場所を取ると、メモリーを使い切る。
+  if (!(rowBytes > 0) || rowBytes > bytes.length || (predictor === 2 && bits !== 8) || (predictor !== 2 && predictor < 10))
+    return null;
+  const head = predictor === 2 ? 0 : 1;
+  const rows = Math.ceil(bytes.length / (rowBytes + head));
+  const out = new Uint8Array(rows * rowBytes);
+  for (let row = 0; row < rows; row += 1) {
+    const from = row * (rowBytes + head);
+    const to = row * rowBytes;
+    // 2 は左との差（PNG の Sub と同じ）。10 以上は、行の先頭に PNG の種類がある。
+    const kind = head === 0 ? 1 : bytes[from];
+    if (kind > 4)
+      return null;
+    for (let index = 0; index < rowBytes; index += 1) {
+      const left = index >= step ? out[to + index - step] : 0;
+      const up = row > 0 ? out[to + index - rowBytes] : 0;
+      const corner = row > 0 && index >= step ? out[to + index - rowBytes - step] : 0;
+      let guess = 0;
+      if (kind === 1)
+        guess = left;
+      else if (kind === 2)
+        guess = up;
+      else if (kind === 3)
+        guess = (left + up) >> 1;
+      else if (kind === 4)
+        guess = paeth(left, up, corner);
+      out[to + index] = (bytes[from + head + index] ?? 0) + guess;
+    }
+  }
+  return out;
+}
+
+function paeth(left, up, corner) {
+  const guess = left + up - corner;
+  const [a, b, c] = [Math.abs(guess - left), Math.abs(guess - up), Math.abs(guess - corner)];
+  if (a <= b && a <= c)
+    return left;
+  return b <= c ? up : corner;
+}
+
 // ctx（doc.context）の中の持ち主の名前を読む口。tools は { PDFName, PDFDict, PDFArray, PDFRef, PDFStream, PDFRawStream, decodePDFRawStream }。
 function createContentNames(ctx, tools) {
   const { PDFName, PDFDict, PDFArray, PDFRef, PDFStream, PDFRawStream, decodePDFRawStream } = tools;
   const key = (text) => PDFName.of(text);
   const resolve = (value) => (value instanceof PDFRef ? ctx.lookup(value) : value);
 
+  // 差分符号（/DecodeParms の /Predictor）。pdf-lib はこれをほどかず、崩れたバイト列をそのまま返す（docs/07 決定115 ②。前は使っている
+  // 名前を読み取れず、図や画像の資源を落としていた）。戻り値は、無ければ null、最後の段だけならその辞書、ほかの段にもあれば false。
+  function predictorOf(stream) {
+    const parms = resolve(stream.dict.get(key('DecodeParms')));
+    const list = parms instanceof PDFArray ? parms.asArray().map(resolve) : [parms];
+    const filters = resolve(stream.dict.get(key('Filter')));
+    const last = filters instanceof PDFArray ? filters.size() - 1 : 0;
+    const used = list.map((item, at) => ({ item, at })).filter(({ item }) => item instanceof PDFDict && numberOf(item, 'Predictor', 1) > 1);
+    if (used.length === 0)
+      return null;
+    return used.length === 1 && used[0].at === last ? used[0].item : false;
+  }
+
+  function numberOf(dict, name, fallback) {
+    const value = resolve(dict.get(key(name)));
+    return typeof value?.asNumber === 'function' ? value.asNumber() : fallback;
+  }
+
   function bytesOf(stream) {
     try {
-      if (stream instanceof PDFRawStream)
-        return decodePDFRawStream(stream).decode();
+      if (stream instanceof PDFRawStream) {
+        const predictor = predictorOf(stream);
+        if (predictor === false)
+          return null;
+        const bytes = decodePDFRawStream(stream).decode();
+        return predictor === null ? bytes : undoPredictor(bytes, {
+          predictor: numberOf(predictor, 'Predictor', 1), columns: numberOf(predictor, 'Columns', 1),
+          colors: numberOf(predictor, 'Colors', 1), bits: numberOf(predictor, 'BitsPerComponent', 8),
+        });
+      }
       if (typeof stream.getUnencodedContents === 'function')
         return stream.getUnencodedContents();
     } catch {

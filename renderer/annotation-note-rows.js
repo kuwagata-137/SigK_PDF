@@ -66,6 +66,20 @@
     root.SigK.fieldEscape?.bind(textarea, { commit });
   }
 
+  // 書いている途中の「本文」。欄にフォーカスがある間だけで、無ければ null。
+  function pendingContents() {
+    if (el === null || el.contentsRow.hidden || el.doc.activeElement !== el.contents)
+      return null;
+    return el.contents.value;
+  }
+
+  // 書いている途中の「本文」を確定する（docs/07 決定112 ②）。保存・タブの切り替え・閉じる操作はキーでもできるので、blur を待つと、
+  // 確定する前の内容で保存したり、選択が外れて文字が消えたりする。確定したら true。
+  function commitPending() {
+    const text = pendingContents();
+    return text !== null && annotate().setContents(text) === true;
+  }
+
   function init(doc, win) {
     if (win.__sigkAnnotationNoteRowsReady === true)
       return false;
@@ -87,5 +101,5 @@
   }
 
   const SigK = (root.SigK = root.SigK || {});
-  SigK.annotationNoteRows = { init, render, focusContents };
+  SigK.annotationNoteRows = { init, render, focusContents, pendingContents, commitPending };
 })(typeof window !== 'undefined' ? window : globalThis);

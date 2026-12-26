@@ -12,8 +12,8 @@
 const { applyForCopy } = require('./save-apply.js');
 const { readSignature, signaturesMatch } = require('../pdf-write.js');
 const { insertsChanged } = require('./insert-source.js');
-const { normalizeRotation } = require('./op-pages.js');
-const { PDFDocument, SAVE_OPTIONS, LOAD_OPTIONS, describeLoadFailure, describeSourceReadFailure, insertReader } = require('./pdf-io.js');
+const { effectiveSize } = require('./op-insert.js');
+const { SAVE_OPTIONS, loadDocument, describeLoadFailure, describeSourceReadFailure, insertReader } = require('./pdf-io.js');
 
 const { failure } = require('./task-failure.js');
 const NO_SOURCE = 'PDF の内容が見つからないので、もう一度やり直してください。';
@@ -42,13 +42,6 @@ async function sourceChanged({ source, sourceCopy, expectSource = null }, fsLike
   return !signaturesMatch(expectSource, await readSignature(source, { fsLike }));
 }
 
-// 見えている大きさ（切り取りの箱。90／270 度回っていれば幅と高さを入れ替える）。帯と差し込みの寸法の控えに使う。
-function viewedSize(page) {
-  const { width, height } = page.getCropBox();
-  const angle = normalizeRotation(page.getRotation().angle);
-  return angle === 90 || angle === 270 ? { width: height, height: width } : { width, height };
-}
-
 // spec は { kind: 'copy-pages', source, sourceCopy, copies, pages, inserts, annotations, expectSource }。pages は写すページの plan の要素（並びの順）。
 async function runCopy(spec, { fsLike } = {}) {
   const { pages, inserts = [], annotations = {}, copies = {} } = spec ?? {};
@@ -63,7 +56,7 @@ async function runCopy(spec, { fsLike } = {}) {
 
   let doc;
   try {
-    doc = await PDFDocument.load(read.bytes, LOAD_OPTIONS);
+    doc = await loadDocument(read.bytes);
   } catch (error) {
     return failure(describeLoadFailure(error), error);
   }
@@ -78,7 +71,7 @@ async function runCopy(spec, { fsLike } = {}) {
   } catch (error) {
     return failure('コピーするページを作成できませんでした。', error);
   }
-  return { ok: true, bytes, pages: applied.pages, sizes: applied.doc.getPages().map(viewedSize) };
+  return { ok: true, bytes, pages: applied.pages, sizes: applied.doc.getPages().map((page) => effectiveSize(page)) };
 }
 
 module.exports = { NO_SOURCE, readSource, sourceChanged, runCopy };

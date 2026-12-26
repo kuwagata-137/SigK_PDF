@@ -15,6 +15,7 @@ const { normalizeRotation, isInsert } = require('./op-pages.js');
 const { MAX_PIXELS } = require('./image-format.js');
 const { fitInside, placeImage } = require('./image-page.js');
 const { cleanInsertedPage } = require('./inserted-annotations.js');
+const { copySelectedPages } = require('./copy-pages.js');
 const { NOT_FOUND, loadSource, loadInsertSource } = require('./insert-source.js');
 
 const NO_SUCH_IMAGE_PAGE = '差し込む画像にそのページがありません。';
@@ -23,9 +24,18 @@ const NO_SUCH_IMAGE_PAGE = '差し込む画像にそのページがありませ�
 // 普通は起きないが、元ページを全部消して差し込みだけを残す道が塞がれていない。
 const A4 = { width: 595.28, height: 841.89 };
 
+// ページの見えている箱の大きさ（切り取りの箱と紙の重なり。pdf.js と同じ）。
+function visibleSize(page) {
+  const media = page.getMediaBox();
+  const crop = page.getCropBox();
+  const width = Math.min(crop.x + crop.width, media.x + media.width) - Math.max(crop.x, media.x);
+  const height = Math.min(crop.y + crop.height, media.y + media.height) - Math.max(crop.y, media.y);
+  return width > 0 && height > 0 ? { width, height } : { width: media.width, height: media.height };
+}
+
 // 見えている大きさ。90／270 度回っているページは幅と高さが入れ替わる（確定事項60）。
 function effectiveSize(page, extraRotation = 0) {
-  const { width, height } = page.getSize();
+  const { width, height } = visibleSize(page);
   const angle = normalizeRotation(page.getRotation().angle + normalizeRotation(extraRotation));
   return (angle === 90 || angle === 270) ? { width: height, height: width } : { width, height };
 }
@@ -60,8 +70,7 @@ async function copyPdfPage(doc, source, pageIndex, tools) {
   if (index < 0 || index >= source.getPageCount())
     return { error: '差し込む PDF にそのページがありません。' };
 
-  const [page] = await doc.copyPages(source, [index]);
-  cleanInsertedPage(page, tools);
+  const [page] = await copySelectedPages(doc, source, [index], { clean: (copied) => cleanInsertedPage(copied, tools), tools });
   return { ok: true, page };
 }
 
@@ -130,7 +139,8 @@ async function buildPreview(path, base, tools, { readFile }) {
     if (made.ok !== true)
       return made;
     doc.addPage(made.page);
-    sizes.push(made.page.getSize());
+    // 画面の枠の大きさになるので、回転と切り取りを当てた大きさを返す（docs/07 決定113 ⑯）。
+    sizes.push(effectiveSize(made.page));
   }
   return { ok: true, doc, sizes, kind: loaded.kind };
 }

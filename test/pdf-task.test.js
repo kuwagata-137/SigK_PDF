@@ -89,10 +89,10 @@ test('進捗は5段が順に流れる', async () => {
     const seen = [];
     const result = await runTask(
       { source, target: source, pages: identityPlan(3) },
-      { send: (message) => seen.push(message.phase) },
+      { send: (message) => seen.push(message.type === 'progress' ? message.phase : message.type) },
     );
     assert.equal(result.ok, true);
-    assert.deepEqual(seen, ['read', 'load', 'apply', 'save', 'write']);
+    assert.deepEqual(seen, ['read', 'load', 'apply', 'save', 'write', 'replaced'], '最後に、本体を置き換えたことを知らせる');
     assert.equal(typeof result.ms, 'number');
   } finally { ws.cleanup(); }
 });
@@ -104,7 +104,7 @@ test('途中で断ったら、そこから先の段は流れない', async () =>
     const seen = [];
     const result = await runTask(
       { source, target: source, pages: identityPlan(1) },
-      { send: (message) => seen.push(message.phase) },
+      { send: (message) => seen.push(message.type === 'progress' ? message.phase : message.type) },
     );
     assert.equal(result.error, 'パスワードで保護された PDF は保存できません。');
     assert.deepEqual(seen, ['read', 'load'], 'load で止まる');

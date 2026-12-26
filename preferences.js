@@ -118,7 +118,7 @@ function createPreferencesHost({ settings, isDirectory = isExistingDirectory, no
   }
 
   function write(patch) {
-    settings.set({ preferences: applyPreferencesPatch(current(), patch) });
+    settings.set((now) => ({ preferences: applyPreferencesPatch(mergePreferences(now.preferences), patch) }));
     settings.save();
   }
 

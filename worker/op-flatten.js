@@ -12,6 +12,7 @@
 // （ワーカーは vendor の、テストは node_modules の pdf-lib を使う）。外観の選び方（確定事項28）は
 // appearance-reader.js（spec-4b-2 で読み戻しの口と共用するために移した）。
 
+const { ownContents } = require('./own-contents.js');
 const { pick } = require('./pdf-tree-reader.js');
 const { FLAGS, GROUPS, decide, emptyCensus, count, summarize } = require('./flatten-selection.js');
 const { bakeMatrix } = require('./flatten-geometry.js');
@@ -128,6 +129,7 @@ function flattenPage(doc, page, census, { PDFName }, { bake, wantKind }) {
   const toBake = plans.filter(chosen);
   if (!bake || toBake.length === 0)
     return;
+  ownContents(page, { PDFName });
   // normalizedEntries が既存の内容を q … Q で包み、/XObject の辞書を用意する。
   const { XObject: xobjects } = page.node.normalizedEntries();
   const rotate = page.getRotation().angle;

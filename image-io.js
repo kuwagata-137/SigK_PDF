@@ -176,7 +176,7 @@ function isImageWritePath(target) {
 // しない（同名の確認は画面が実行前に済ませている）。
 // 画像のタブの上書き保存（spec-7-1 確定事項B1）は、makeBackup で控えを残し、expect（開いたときの大きさと更新時刻）で
 // 外部変更を照らす。食い違えば何も書かずに { changed: true }（画面が確認の窓を出して、expect を外して書き直す）。
-// 戻り値 { ok, path, bytes, signature, backup } / { changed } / { error }。
+// 戻り値 { ok, path, bytes, signature, backup, backupMissed } / { changed } / { error }。
 async function writeImage(target, bytes, { fsLike = fs, makeBackup = false, expect = null } = {}) {
   if (!isImageWritePath(target))
     return { error: '出力先が画像ファイルではありません。' };
@@ -188,7 +188,7 @@ async function writeImage(target, bytes, { fsLike = fs, makeBackup = false, expe
     return { changed: true };
   if (written.ok !== true)
     return { error: written.error ?? '画像を保存できませんでした。' };
-  return { ok: true, path: target, bytes: written.bytes, signature: written.signature ?? null, backup: written.backup ?? null };
+  return { ok: true, path: target, bytes: written.bytes, signature: written.signature ?? null, backup: written.backup ?? null, backupMissed: written.backupMissed === true };
 }
 
 function createImageIo({ dialog, onError = () => {} }) {

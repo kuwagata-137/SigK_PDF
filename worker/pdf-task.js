@@ -23,7 +23,7 @@ const { insertsChanged } = require('./insert-source.js');
 const { MAX_PDF_BYTES } = require('../file-io.js');
 const { pruneOrphans } = require('./orphan-objects.js');
 const {
-  PDFDocument, TOOLS, SAVE_OPTIONS, LOAD_OPTIONS,
+  TOOLS, SAVE_OPTIONS, LOAD_OPTIONS, loadDocument,
   describeLoadFailure, describeSourceReadFailure, insertReader,
 } = require('./pdf-io.js');
 const { TOOL_TASKS, isToolKind, runMerge, runSplit, runConvert } = require('./tool-tasks.js');
@@ -73,7 +73,7 @@ async function runInsertPreview(spec, { fsLike = fs } = {}) {
 // kind は 'save'（既定。開いた文書をその場で並べ替える）か 'extract'
 // （選んだページだけを新規文書へ複製する）。違うのは apply の段だけで、
 // 読み・書き・進捗・後始末はすべて同じ経路を通る。
-async function runSave(spec, { fsLike = fs, advance = () => {} } = {}) {
+async function runSave(spec, { fsLike = fs, advance = () => {}, onReplaced = () => {} } = {}) {
   const { kind = 'save', source, pages, inserts = [], annotations = {}, target, makeBackup = false, expect = null, mosaics = [], dropBackup = false,
     copies = {} } = spec ?? {};
   // source が null なのは名前の無い帯（帯のページの写しでできた新しい帯）で、元の中身は copies[sourceCopy] のバイト列（spec-2-5 確定事項I4）。
@@ -96,7 +96,7 @@ async function runSave(spec, { fsLike = fs, advance = () => {} } = {}) {
   advance('load');
   let doc;
   try {
-    doc = await PDFDocument.load(bytes, LOAD_OPTIONS);
+    doc = await loadDocument(bytes);
   } catch (error) {
     return failure(describeLoadFailure(error), error);
   }
@@ -123,7 +123,7 @@ async function runSave(spec, { fsLike = fs, advance = () => {} } = {}) {
   }
 
   advance('write');
-  const written = await writeDocument(target, Buffer.from(output), { makeBackup, dropBackup: dropOwnBackup, expect, fsLike });
+  const written = await writeDocument(target, Buffer.from(output), { makeBackup, dropBackup: dropOwnBackup, expect, fsLike, onReplaced });
   if (written.ok !== true)
     return written;
 
@@ -137,6 +137,7 @@ async function runSave(spec, { fsLike = fs, advance = () => {} } = {}) {
     pruned: applied.pruned,
     // 前からある控えを消せなかった（spec-4b-6b 確定事項23。画面が通知バーで知らせる）。
     backupLeft: written.backupLeft === true,
+    backupMissed: written.backupMissed === true,
   };
 }
 
@@ -161,7 +162,7 @@ async function runTask(spec, { send = () => {}, fsLike = fs } = {}) {
   else if (isToolKind(spec?.kind))
     result = await TOOL_TASKS[spec.kind](spec, { fsLike, advance: progress });
   else
-    result = await runSave(spec, { fsLike, advance: progress });
+    result = await runSave(spec, { fsLike, advance: progress, onReplaced: () => send({ type: 'replaced' }) });
   return { ...result, ms: Date.now() - started };
 }
 
@@ -178,7 +179,9 @@ if (process.parentPort !== undefined && process.parentPort !== null) {
     try {
       result = await runTask(message.spec, { send });
     } catch (error) {
-      result = failure('保存中に予期しない問題が起きましたが、元のファイルは変更していません。', error, { unexpected: true });
+      result = failure(message.spec?.target === undefined && message.spec?.targets === undefined
+        ? '処理中に予期しない問題が起きました。'
+        : '処理中に予期しない問題が起きましたが、元のファイルは変更していません。', error, { unexpected: true });
     }
     send({ type: 'done', taskId: message.taskId, result });
   });

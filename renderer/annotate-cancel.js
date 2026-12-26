@@ -21,6 +21,8 @@
   // 入力欄を確定する。描いている途中の多角形も、置ける形なら開いたまま確定する（タブ・モードを替える・保存・印刷の前。
   // spec-4b-5a 確定事項16）。
   function finishEditing() {
+    // ノートの「本文」欄も入力欄である（docs/07 決定112 ②）。
+    const note = root.SigK.annotationNoteRows?.commitPending() === true;
     const text = root.SigK.annotateText?.finishEditing() === true;
     const polygon = root.SigK.annotatePolygon?.commitPending() === true;
     // 始点合わせは始点しか無いので確定せずにやめる（spec-4b-5a 確定事項19）。
@@ -30,7 +32,7 @@
     // トリミングの枠は捨て、モザイクの引いている途中はやめる（spec-4b-6a 確定事項15、spec-4b-6b 確定事項12）。
     const trim = root.SigK.annotateTrim?.discard() === true;
     const mosaic = root.SigK.annotateMosaic?.cancel() === true;
-    return text || polygon || anchor || erase || trim || mosaic;
+    return note || text || polygon || anchor || erase || trim || mosaic;
   }
 
   // 描いている途中の多角形を捨てる（Ctrl+Z・Ctrl+Y。履歴は動かさない。spec-4b-5a 確定事項16）。捨てたら true。

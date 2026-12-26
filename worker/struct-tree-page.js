@@ -14,7 +14,7 @@
 
 const TEXT_KEYS = ['ActualText', 'Alt', 'E'];
 
-function createWalker(doc, pageRef, tools) {
+function createWalker(doc, pageRef, tools, goneAnnots) {
   const { PDFName, PDFDict, PDFArray, PDFRef, PDFNumber, PDFStream } = tools;
   const ctx = doc.context;
   const resolve = (value) => (value instanceof PDFRef ? ctx.lookup(value) : value);
@@ -44,6 +44,8 @@ function createWalker(doc, pageRef, tools) {
     // 内容の印（MCR）はそのページなら外す。書き込みの参照（OBJR）は残し、そのページの流れ（フォーム・画像）を指す OBJR は外す。
     if (value.get(name('MCID')) !== undefined)
       return !isTarget(own);
+    if (goneAnnots.has(String(value.get(name('Obj')))))
+      return false;
     if (value.get(name('Obj')) !== undefined)
       return !(isTarget(own) && resolve(value.get(name('Obj'))) instanceof PDFStream);
     return true;
@@ -91,9 +93,10 @@ function createWalker(doc, pageRef, tools) {
 
 // doc の構造ツリーから、pageRef のページの要素を外す。structParents はそのページの /StructParents（無ければ undefined）。
 // 構造ツリーが無ければ何もしない。tools は { PDFName, PDFDict, PDFArray, PDFRef, PDFNumber, PDFStream }。
-function dropPageFromStructTree(doc, pageRef, structParents, tools) {
+// goneAnnots は、ページごと削除した書き込みの参照（文字列）の集合。それを指す OBJR も外す（removed-pages.js。docs/07 決定114 ⑬）。
+function dropPageFromStructTree(doc, pageRef, structParents, tools, goneAnnots = new Set()) {
   const { PDFName, PDFDict } = tools;
-  const walker = createWalker(doc, pageRef, tools);
+  const walker = createWalker(doc, pageRef, tools, goneAnnots);
   const root = walker.resolve(doc.catalog.get(PDFName.of('StructTreeRoot')));
   if (!(root instanceof PDFDict))
     return false;

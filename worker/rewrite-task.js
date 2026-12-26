@@ -16,7 +16,7 @@ const { createFontSource } = require('./font-embed.js');
 const { failure } = require('./task-failure.js');
 const { writeDocument, readSignature, signaturesMatch } = require('../pdf-write.js');
 const {
-  PDFDocument, TOOLS, SAVE_OPTIONS, LOAD_OPTIONS,
+  TOOLS, SAVE_OPTIONS, loadDocument,
   describeLoadFailure, describeSourceReadFailure, insertReader,
 } = require('./pdf-io.js');
 
@@ -36,7 +36,7 @@ async function openSource(source, { fsLike, advance = () => {} }) {
   }
   advance('load');
   try {
-    return { doc: await PDFDocument.load(bytes, LOAD_OPTIONS) };
+    return { doc: await loadDocument(bytes) };
   } catch (error) {
     return failure(describeLoadFailure(error), error);
   }

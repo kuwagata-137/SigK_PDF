@@ -18,6 +18,8 @@
   const EMPTY_MESSAGE = '文書が開かれていません';
   // 画像のタブが持つ写しの鍵（spec-7-1 確定事項A6）。名前の無い帯の鍵（copy-<番号>）や opened-source.js の鍵と混ざらない名前にする。
   const IMAGE_COPY = 'image';
+  // 保存中に編集して開き直さなかった文書の、保存前の中身の鍵（keepEditing。opened-source.js の KEY と同じ中身なので同じ名前にする）。
+  const OPENED_COPY = 'opened';
 
   const state = {
     doc: null,
@@ -297,16 +299,63 @@
     return true;
   }
 
+  // 今の並びと書き込みの控え。保存に渡す時に取り、書いている間に変わったかを見る（docs/07 決定112 ③）。
+  function editSnapshot() {
+    return { plan: root.SigK.pagePlan.clonePlan(state.plan), annots: annotationState().cloneAnnots(state.annots) };
+  }
+
+  // 控えを取ったあとで編集したか。入力の途中のテキストとノートの本文も含める（保存が終わった時に入力欄を閉じないため、確定はしない）。
+  function editedSince(written) {
+    if (written === null)
+      return false;
+    if (root.SigK.freeTextEditor?.isEditing() === true)
+      return true;
+    const typing = root.SigK.annotationNoteRows?.pendingContents() ?? null;
+    if (typing !== null && typing.replace(/\r\n?/g, '\n') !== root.SigK.annotate?.selectedEntry()?.text)
+      return true;
+    return !root.SigK.pagePlan.samePlan(state.plan, written.plan)
+      || !annotationState().sameAnnots(state.annots, written.annots);
+  }
+
+  // 書いている間に編集していたら、開き直さずに編集を続ける（docs/07 決定112 ③）。書いた分だけを保存済みにし、文書・並び・書き込み・
+  // 履歴は残す。画面の文書は保存前の中身のままなので、次の保存は、保存前の中身（copy の鍵のバイト列）に今の編集を当てて書く。
+  // 書いたファイルの印は writtenSignature に分けて持つ。size と mtimeMs は画面の文書のもののままにし、ディスクのファイルを読むツールが、
+  // 画面と違う中身を黙って加工しないようにする。
+  async function keepEditing({ path: nextPath = null, name = null, signature = null, written, image = false }) {
+    const doc = state.doc;
+    if (doc === null)
+      return false;
+    const file = state.file;
+    let kept = typeof file.copy === 'string' ? { copy: file.copy, bytes: file.bytes } : {};
+    if (kept.copy === undefined) {
+      try {
+        kept = { copy: OPENED_COPY, bytes: await doc.getData() };
+      } catch (error) {
+        // 読めなければ写しを持たない。次の保存はワーカーが印の違いに気づき、書かずに止まる（opened-source.js）。
+        report(error, { path: file.path, keepEditing: true });
+      }
+    }
+    if (state.doc !== doc)
+      return false;
+    const { untitled, folder, image: kind, ...rest } = file;
+    state.file = { ...rest, ...kept, writtenSignature: signature };
+    if (image && kind !== undefined)
+      state.file.image = kind;
+    return markSaved({ path: nextPath, name, written });
+  }
+
   // 保存が成功したら、いまの並びを「保存済み」の基準にする（確定事項27）。
   // 以後はここから動いたときだけ未保存になる。元に戻す履歴は捨てない（確定事項28）
   // ので、Ctrl+Z で戻せば再び未保存になる。
   // 名前を付けて保存ではファイルそのものが移る（確定事項26）ので、
   // 名前・パス・署名も一緒に差し替えられるようにしてある。
-  function markSaved({ path: nextPath = null, name = null, signature = null } = {}) {
+  // written は書いたときの並びと書き込み（editSnapshot）。渡せば、保存中に加えた変更は未保存のまま残る（docs/07 決定112 ③）。
+  function markSaved({ path: nextPath = null, name = null, signature = null, written = null } = {}) {
     if (state.doc === null)
       return false;
-    state.savedPlan = root.SigK.pagePlan.clonePlan(state.plan);
-    state.savedAnnots = annotationState().cloneAnnots(state.annots);
+    const saved = written ?? editSnapshot();
+    state.savedPlan = root.SigK.pagePlan.clonePlan(saved.plan);
+    state.savedAnnots = annotationState().cloneAnnots(saved.annots);
     // 保存した後に同じ欄を変えたら、保存の前の世代に畳まず新しい世代にする（spec-4b-3a 確定事項J4）。
     root.SigK.pageEdit?.forgetGesture?.();
 
@@ -1081,9 +1130,12 @@
   // 注釈の編集は空になり（ファイルに入った）、履歴は 1 世代目から。**保存前へは
   // Ctrl+Z で戻れない。**開き直さないと、2 回目の保存でワーカーが保存先を読んで
   // plan をもう一度当ててしまう（spec-4-1 事前調査 F）。
-  async function reopen({ path: nextPath = null, name = null } = {}) {
+  // written（editSnapshot）を渡し、そのあとで編集していたら、何もせずに 'edited' を返す（docs/07 決定112 ③）。
+  async function reopen({ path: nextPath = null, name = null, written = null } = {}) {
     if (state.doc === null || root.pdfAPI?.available !== true)
       return false;
+    if (editedSince(written))
+      return 'edited';
     // 読んでいる間に閉じられた・別のタブへ移された（文書が替わった）ら、読んだものを捨てる（点検の直し。替わった先の文書を差し替えない）。
     const before = state.doc;
     const filePath = nextPath ?? state.file.path;
@@ -1111,6 +1163,10 @@
     if (state.doc !== before) {
       releaseDocument(doc);
       return false;
+    }
+    if (editedSince(written)) {
+      releaseDocument(doc);
+      return 'edited';
     }
 
     const previous = { doc: state.doc, inserts: state.inserts };
@@ -1236,6 +1292,8 @@
     getSizes,
     isDirty,
     markSaved,
+    editSnapshot,
+    keepEditing,
     reopen,
     getAnnotations,
     setAnnotations,

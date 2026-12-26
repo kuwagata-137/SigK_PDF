@@ -30,7 +30,11 @@ const COMPRESSION_NAMES = {
   34661: 'JBIG', 34712: 'JPEG 2000', 34925: 'LZMA', 50000: 'ZSTD', 50001: 'WebP',
 };
 
+// 1 枚のタイルの画素数の上限（image-format.js の MAX_PIXELS と同じ値）。
+const MAX_TILE_PIXELS = 40 * 1000 * 1000;
+
 const BROKEN = 'TIFF の構造を読み取れませんでした。ファイルが壊れている可能性があります。';
+const TOO_LARGE = '画像が大きすぎます。';
 const NOT_TIFF = 'TIFF として読み込めませんでした。';
 const NO_PAGES = 'この TIFF にはページがありません。';
 const UNSUPPORTED_COLOR = 'この TIFF のカラー形式には対応していません。';
@@ -164,6 +168,16 @@ function checkTiffSupport(ifd) {
     return UNSUPPORTED_COLOR;
   if (!Array.isArray(ifd.t273) && !Array.isArray(ifd.t324))
     return BROKEN;
+  // タイルの大きさが 0 だと、伸長が終わらない。大きすぎるものは、画像と同じ画素数の上限で断る（docs/07 決定113 ⑰）。
+  if (Array.isArray(ifd.t324)) {
+    const area = (ifd.t322?.[0] ?? 0) * (ifd.t323?.[0] ?? 0);
+    if (!(area > 0) || area > MAX_TILE_PIXELS)
+      return BROKEN;
+    // 画像より極端に大きいタイルを何枚も並べると、小さなファイルでも伸長が長く終わらない。端の余りを含む合計でも断る（決定114 ⑥）。
+    const count = Math.ceil((ifd.t256?.[0] ?? 0) / ifd.t322[0]) * Math.ceil((ifd.t257?.[0] ?? 0) / ifd.t323[0]);
+    if (count * area > MAX_TILE_PIXELS * 4)
+      return TOO_LARGE;
+  }
   return null;
 }
 
